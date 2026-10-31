@@ -123,6 +123,25 @@ defmodule Macaw.Layers.Fault do
 
   defp kernel_words({:unsafe, :class}), do: {:ok, "must be CSS class names separated by spaces"}
   defp kernel_words({:unsafe, :identifier}), do: {:ok, "must be one CSS identifier"}
+  # A URL's fault never quotes it: it may carry a credential, or be meant to mislead
+  # whoever reads the log (spec/01 §8).
+  defp kernel_words({:url, :relative}), do: {:ok, "the URL is refused: it has no scheme"}
+
+  defp kernel_words({:url, :malformed}),
+    do:
+      {:ok,
+       "the URL is malformed: whitespace, a control character or a broken placeholder, or a data URL without a comma"}
+
+  defp kernel_words({:url, :userinfo}),
+    do: {:ok, "the URL is refused: it carries a user or a password before its host"}
+
+  defp kernel_words({:url, :no_host}), do: {:ok, "the URL has no host"}
+
+  defp kernel_words({:url, :subdomains}),
+    do:
+      {:ok,
+       "the URL's {s} must stand in its host, with subdomains that are host labels, and subdomains need a {s}"}
+
   defp kernel_words(_reason), do: :error
 
   defp type_words(:string), do: {:ok, "a string"}
@@ -140,6 +159,7 @@ defmodule Macaw.Layers.Fault do
     do: {:ok, "a value with a document form: no function, PID, reference, port, tuple or struct"}
 
   defp type_words(:time), do: {:ok, "an ISO 8601 time in UTC"}
+  defp type_words(:url), do: {:ok, "a URL: its text, or its text and its subdomains"}
   defp type_words({:enum, allowed}) when is_list(allowed), do: {:ok, "one of #{list(allowed)}"}
   defp type_words({:list, t}), do: part(t, &"a list of #{&1}")
   defp type_words({:map, t}), do: part(t, &"a map from names to #{&1}")

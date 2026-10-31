@@ -13,7 +13,7 @@ defmodule Macaw.Layers.Tags do
           renamed: %{"$tint" => "$color"}
       end
 
-  The kernel's own tags, `$atom`, `$time` and `$version`, are live in every table.
+  The kernel's own tags, `$atom`, `$time`, `$url` and `$version`, are live in every table.
 
   - **Writing:** `tag/2`, a macro in the table's module, refuses at compile time a literal
     tag the table does not list as live, so nothing is written that a reader would refuse.
@@ -30,7 +30,7 @@ defmodule Macaw.Layers.Tags do
 
   alias Macaw.Layers.Fault
 
-  @kernel ~w($atom $time $version)
+  @kernel ~w($atom $time $url $version)
 
   @doc "The tags the kernel writes, live in every table."
   @spec kernel() :: [String.t()]

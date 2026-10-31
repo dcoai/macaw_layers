@@ -267,6 +267,7 @@ a word outside the type's tables reads as its atom with vocabulary: naming it an
 | `nil`, a boolean, a number, a string | as it is |
 | another atom | `{"$atom": "spelling"}`, read back through the type's `atoms/0`; a spelling it lacks is `{path, {:unknown_atom, spelling}}` |
 | a `DateTime` in `Etc/UTC` | `{"$time": "ISO 8601"}`; a payload that is not one is `{path, {:type, :time}}` |
+| a `Macaw.Layers.Url` (§8.2) | `{"$url": "text"}`, or `{"$url": ["text", ["a", "b"]]}` for a `{s}` template and its subdomains; a payload of another shape is `{path, {:type, :url}}`, and one that is no URL `{path, {:url, reason}}` |
 | a list | a list |
 | a map | an object, keyed as below |
 
@@ -366,7 +367,7 @@ a function, a PID, a reference, an improper list and a map holding a PID each ra
 
 ## 8. Untrusted strings {#kernel-untrusted}
 
-<!-- surfex: deferred #100: the URL policy (macaw_layers#26, #27) -->
+<!-- surfex: deferred #100: the URL policy (macaw_layers#27) -->
 
 **Untrusted strings are sanitized where they are read and escaped where they are written,** and **URLs are checked by a host policy** before a document may use one. Which strings and URLs a document holds is the document type's to say; the kernel supplies the checks so every type applies them the same way.
 
@@ -394,6 +395,36 @@ a theme document refuses an unsafe font_family, palette font.family (in a node a
 
 ```test:untrusted-text-escape
 the stylesheet writes a value's rule and control characters as CSS escapes, so a value that skipped the checks adds no declaration
+```
+
+### 8.2 The URL term {#kernel-url}
+
+**A URL a document holds is a kernel term,** `%Macaw.Layers.Url{text, subdomains}`: the text as written, and for a template whose host rotates over `{s}`, the subdomains it rotates over (`[]` otherwise). It is not a string with a check beside it: as a term of its own type, every URL in any document is found by its type, so a host's policy (#27) judges every type's URLs the same way and no document type lists its URL fields. `%URI{}` is not used, since it holds no template.
+
+**Well formed is the value's,** and every host agrees on it. `Url.new(text, subdomains: [...])` returns `{:ok, url}` or `{:error, reason}`:
+
+| Reason | The text |
+|---|---|
+| `:relative` | has no scheme (`/path`, `//host/path`, `host/path`); a scheme is a letter, then letters, digits, `+`, `-` or `.`, then `:` (RFC 3986) |
+| `:malformed` | holds whitespace, a control character (C0, DEL, C1) or invalid UTF-8; has a `{` or `}` that is not a placeholder, a placeholder being `{name}` with `name` lower-case letters, digits and `_`; or is a `data:` URL without its `,` |
+| `:userinfo` | has a user or a password before its host (`https://user:secret@host/`): a document never carries a credential |
+| `:no_host` | is an `http:` or `https:` URL with no host |
+| `:subdomains` | has `{s}` outside its host; has a `{s}` host with no subdomains, or subdomains with no `{s}`; or names a subdomain that is not a host label |
+
+Every scheme is well formed, `javascript:` among them: whether one may be used is the policy's, never the value's. `scheme/1` (lower-cased), `hosts/1` (lower-cased; one per subdomain for a `{s}` host; an IPv6 literal in its brackets; `[]` without a host) and `data_type/1` (a `data:` URL's media type, lower-cased) are what a policy reads.
+
+**Its form is the `$url` tag,** live in every table (§6). The reader builds the URL through `new/2`, so a URL read is well formed; the writer judges a URL again as it writes it, so a struct built around `new/2` is refused at its path as `{:url, reason}` and nothing is written that the reader would refuse. A fault names the reason, **never the URL**: it may carry a credential, or be meant to mislead whoever reads a log. **Its digest** is a struct's (§7): its text and its subdomains, so two documents digest alike exactly when their URLs are written alike.
+
+```test:url-term-structure
+each structural refusal (relative, malformed, userinfo, no host, subdomains) and what passes, every scheme among it; scheme/1, hosts/1 and data_type/1 read a URL as a policy does
+```
+
+```test:url-term-form
+a URL's map form is $url, a template's with its subdomains, read back through new/2, and a reader refuses another payload as {:type, :url} and a text that is no URL as {:url, reason} at its path; a struct that skipped new/2 is refused when written; no fault's words quote a URL; over generated URLs, templates and data URLs among them, the map and JSON forms round-trip
+```
+
+```test:url-term-digest
+a document holding a URL digests alike for the same text and subdomains, and apart for another text or other subdomains
 ```
 
 ## 9. Optional callbacks {#kernel-callbacks}

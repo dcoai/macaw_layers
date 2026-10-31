@@ -36,6 +36,7 @@ defmodule Macaw.Layers.Form do
   | `nil`, a boolean, a number, a string | as it is |
   | another atom | `{"$atom": "spelling"}`, read back through `c:atoms/0` |
   | a `DateTime` in `Etc/UTC` | `{"$time": "ISO 8601"}` |
+  | a `Macaw.Layers.Url` | `{"$url": "text"}`, or `{"$url": ["text", [subdomain, …]]}` for a `{s}` template |
   | a list | a list |
   | a map | an object: an atom key by its spelling, a string key as it is, escaped when it starts with `$` |
 
@@ -53,7 +54,7 @@ defmodule Macaw.Layers.Form do
   `encode_term/3` as `at`.
   """
 
-  alias Macaw.Layers.{Callback, Document, Fault, Limits, Scan, Tags, Version, Vocabulary}
+  alias Macaw.Layers.{Callback, Document, Fault, Limits, Scan, Tags, Url, Version, Vocabulary}
 
   @stamp "$version"
 
@@ -340,6 +341,16 @@ defmodule Macaw.Layers.Form do
   defp term(%DateTime{time_zone: "Etc/UTC"} = t, _path, _type, _names, _root?),
     do: {%{"$time" => DateTime.to_iso8601(t)}, []}
 
+  # A URL is judged again as it is written, so a struct built around `Url.new/2` writes
+  # nothing its reader would refuse (spec/01 §8.2).
+  defp term(%Url{text: text, subdomains: subdomains}, path, _type, _names, _root?) do
+    case Url.new(text, subdomains: subdomains) do
+      {:ok, %Url{subdomains: []}} -> {%{"$url" => text}, []}
+      {:ok, %Url{}} -> {%{"$url" => [text, subdomains]}, []}
+      {:error, reason} -> {nil, [{path, {:url, reason}}]}
+    end
+  end
+
   defp term(v, path, type, names, _root?) when is_list(v) do
     {items, faults} =
       v
@@ -438,6 +449,25 @@ defmodule Macaw.Layers.Form do
   end
 
   defp tagged("$time", other, path, _type), do: {other, [{path, {:type, :time}}]}
+
+  # A URL is read through `Url.new/2`: the text alone, or a `{s}` template with its
+  # non-empty subdomains, the one form the writer writes for each.
+  defp tagged("$url", payload, path, _type) do
+    parts =
+      case payload do
+        text when is_binary(text) -> {:ok, text, []}
+        [text, [_ | _] = subdomains] when is_binary(text) -> {:ok, text, subdomains}
+        _other -> :error
+      end
+
+    with {:ok, text, subdomains} <- parts,
+         {:ok, url} <- Url.new(text, subdomains: subdomains) do
+      {url, []}
+    else
+      :error -> {payload, [{path, {:type, :url}}]}
+      {:error, reason} -> {payload, [{path, {:url, reason}}]}
+    end
+  end
 
   # A payload's maps are asked at their place in it: `{:tag, tag}`, then their path below
   # the tag, as `encode_term/3` writes them.

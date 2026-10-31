@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A URL is a kernel term, `Macaw.Layers.Url` (spec/01 §8.2, #26, macaw#100). `Url.new/2` judges it well formed: no relative URL, no userinfo, no whitespace or control character, placeholders `{name}`, and a `{s}` host with its subdomains. Its form is the `$url` tag, live in every table, and it is judged again when written. A fault never quotes the URL.
 - **Breaking:** a theme refuses untrusted text that its stylesheet or an adopter would write unsafely (spec/01 §8.1, #25, macaw#100). A `font_family`, or a palette entry's string `font.family`, may not hold `<`, `>`, `/`, `;`, `{`, `}`, `\`, a control character or an open quote; an entry's `class` is CSS class names. A theme document gives `{:unsafe, kind}` at the path, and `Theme.new/1` and `merge/2` raise. `Macaw.Layers.Untrusted` has the checks, for every type. The stylesheet also escapes control characters.
 - CI runs the family's dependency advisories guard (`ci/advisories.exs`, with a reasoned allowlist that defaults empty), so a locked package with a security advisory, or a retired one, fails the pipeline (#24, macaw#214).
 
