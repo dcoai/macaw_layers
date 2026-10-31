@@ -175,7 +175,7 @@ over generated documents and versions, migrating gives the same result twice, an
 
 Faults from one gate stop the gates after it: a document over a limit is not decoded, one that does not decode has no version to read, and one the recount refuses is not read further. `gates/3` returns `{:ok, map}`, the map form at the type's current version, its stamp included, or `{:error, faults}`.
 
-**`Macaw.Layers.Form.read/3`** (`read(input, type, opts)`) reads the value a document from elsewhere holds: the gates, then the value from the map form by `from_map/3` (§6), the stamp dropped, then the value judged by `Document.check/2`. It returns `{:ok, value}`, or the faults of the first step that refuses: a gate's, the map form's (a tag, a key or an atom the type does not read), or the type's. The type implements `Version`, `Form` and `Document`. Besides `limits:`, it takes `vocabulary:`, the words the reader may make atoms of beyond the type's own (§6): **the vocabulary is the reader's**, a property of reading an encoding, never of the value.
+**`Macaw.Layers.Form.read/3`** (`read(input, type, opts)`) reads the value a document from elsewhere holds: the gates, then the value from the map form by `from_map/3` (§6), the stamp dropped, then the value judged by `Document.check/2`. It returns `{:ok, value}`, or the faults of the first step that refuses: a gate's, the map form's (a tag, a key or an atom the type does not read), or the type's. The type implements `Version`, `Form` and `Document`. Besides `limits:`, it takes `vocabulary:`, the words the reader may make atoms of beyond the type's own (§6): **the vocabulary is the reader's**, a property of reading an encoding, never of the value. Last, it holds every URL the value holds to the host's policy, `urls:` (§8.3), closed when not given.
 
 **The limits** (`Macaw.Layers.Limits`) are the adapter's:
 
@@ -367,8 +367,6 @@ a function, a PID, a reference, an improper list and a map holding a PID each ra
 
 ## 8. Untrusted strings {#kernel-untrusted}
 
-<!-- surfex: deferred #100: the URL policy (macaw_layers#27) -->
-
 **Untrusted strings are sanitized where they are read and escaped where they are written,** and **URLs are checked by a host policy** before a document may use one. Which strings and URLs a document holds is the document type's to say; the kernel supplies the checks so every type applies them the same way.
 
 ### 8.1 Untrusted text {#kernel-untrusted-text}
@@ -399,7 +397,7 @@ the stylesheet writes a value's rule and control characters as CSS escapes, so a
 
 ### 8.2 The URL term {#kernel-url}
 
-**A URL a document holds is a kernel term,** `%Macaw.Layers.Url{text, subdomains}`: the text as written, and for a template whose host rotates over `{s}`, the subdomains it rotates over (`[]` otherwise). It is not a string with a check beside it: as a term of its own type, every URL in any document is found by its type, so a host's policy (#27) judges every type's URLs the same way and no document type lists its URL fields. `%URI{}` is not used, since it holds no template.
+**A URL a document holds is a kernel term,** `%Macaw.Layers.Url{text, subdomains}`: the text as written, and for a template whose host rotates over `{s}`, the subdomains it rotates over (`[]` otherwise). It is not a string with a check beside it: as a term of its own type, every URL in any document is found by its type, so a host's policy (§8.3) judges every type's URLs the same way and no document type lists its URL fields. `%URI{}` is not used, since it holds no template.
 
 **Well formed is the value's,** and every host agrees on it. `Url.new(text, subdomains: [...])` returns `{:ok, url}` or `{:error, reason}`:
 
@@ -425,6 +423,45 @@ a URL's map form is $url, a template's with its subdomains, read back through ne
 
 ```test:url-term-digest
 a document holding a URL digests alike for the same text and subdomains, and apart for another text or other subdomains
+```
+
+### 8.3 The URL policy {#kernel-url-policy}
+
+**Whether a URL may be used is the host's.** The host knows where its documents come from and what its pages may load, so its policy is its intent: a value, `Macaw.Layers.Url.Policy`, built once and passed to the reads it makes. It is never application config, and never part of a document's value: a document is well formed everywhere (§8.2) and allowed or not by the host that reads it.
+
+**Closed by default, and bounded.** `Policy.new(opts)` allows exactly what it names, and `Policy.new([])` allows nothing:
+
+| Key | Allows | Default |
+|---|---|---|
+| `schemes` | a list drawn from `"https"`, `"http"` and `"data"`: no other scheme can be allowed (`javascript:`, `file:`, `ftp:` never) | `[]` |
+| `hosts` | `:any`, or a list of hosts (an IPv6 literal in its brackets) and `"*.domain"`, any host under the domain (not the domain itself), lower-cased and matched without regard to case | `[]` |
+| `data` | a list drawn from `"image/png"`, `"image/jpeg"` and `"image/webp"`, the types a `data:` URL may have: `image/svg+xml` can carry script, and no other type can be allowed | `[]` |
+
+An unknown key, a scheme or a data type outside its set, a host that is not one, and `data` types without the `data` scheme or the reverse each raise `ArgumentError`: what can never be allowed is a mistake, not a setting. The loosest policy a host can write is https and http to any host, and those images.
+
+**A read may be stricter than its host, never looser.** `Policy.narrow(policy, opts)` takes `new/1`'s keys and keeps, for each key given, only what both allow: the schemes and data types in both, and the hosts the read names that the policy covers (a host it names or a wildcard covers, or a wildcard under one of its own); `:any` narrows to the other's list. A key not given keeps the policy's.
+
+**What a policy refuses**, `Policy.allows(policy, url)`, `:ok` or `{:error, reason}`, read from the URL's text:
+
+| Reason | The URL |
+|---|---|
+| `:http` | is `http:`, where the policy allows `https:` and not `http:` |
+| `:scheme` | has a scheme the policy does not allow (and the case above does not apply) |
+| `:data_type` | is a `data:` URL of a type the policy does not allow |
+| `:host` | has no host, or a host the policy does not list; a `{s}` host is checked once for each of its subdomains, and refused if any one is |
+
+**Every URL a value holds is held to it.** `Policy.check(value, policy)` walks the value, its maps, lists, tuples and structs, and gives `{path, {:url, reason}}` for each URL the policy refuses, ordered by path. `Form.read/3` takes `urls:`, the policy, and runs `check/2` last, once the type has judged the value; without `urls:` it reads under `Policy.new([])`, so a document from elsewhere uses no URL its host has not allowed. A `urls:` that is not a policy raises `ArgumentError`. A document holding no URL reads as it did. Like a structural refusal, a policy's fault names the path and the reason, **never the URL**, and `Fault.format/2` words it.
+
+```test:url-policy-rules
+https passes and javascript, file, ftp and a relative URL do not; data is png, jpeg or webp and only the types named, never svg; http passes only where the policy allows it, and narrowing cannot loosen that; a host list, its *.domain and its {s} checked per subdomain, case aside, an IPv6 literal, and a read narrowing it; a refusal names the path and the reason, never the URL
+```
+
+```test:url-policy-new
+new([]) allows nothing and new/1 normalizes hosts; an unknown key, a scheme or data type outside its set, a bad host, and data types without the data scheme (or the reverse) each raise
+```
+
+```test:url-policy-read
+read/3 without urls: refuses every URL, reads it under a policy that allows it, raises on a urls: that is no policy, and reads a document with no URL as it did; check/2 finds every URL in maps, lists, tuples and structs, ordered by path
 ```
 
 ## 9. Optional callbacks {#kernel-callbacks}

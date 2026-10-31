@@ -35,6 +35,12 @@ defmodule Macaw.Layers.UrlTest do
     def atoms, do: Vocabulary.table([])
   end
 
+  @widest Url.Policy.new(
+            schemes: ["https", "http", "data"],
+            hosts: :any,
+            data: ["image/png", "image/jpeg", "image/webp"]
+          )
+
   defp url!(text, opts \\ []) do
     {:ok, url} = Url.new(text, opts)
     url
@@ -209,7 +215,18 @@ defmodule Macaw.Layers.UrlTest do
       assert Form.to_map(elem(Form.from_map(map, Page), 1), Page) == {:ok, map}
 
       assert {:ok, json} = Form.to_json(value, Page)
-      assert Form.read(json, Page) == {:ok, value}
+      # The reader's policy is closed by default (spec/01 §8.3): every URL is refused
+      # until a host allows it, and the widest policy allows all but the unsafe data types.
+      assert Form.read(json, Page) ==
+               {:error, [{[:url], {:url, :scheme}}, {[:urls, 0], {:url, :scheme}}]}
+
+      expected =
+        case Url.Policy.allows(@widest, url) do
+          :ok -> {:ok, value}
+          {:error, reason} -> {:error, [{[:url], {:url, reason}}, {[:urls, 0], {:url, reason}}]}
+        end
+
+      assert Form.read(json, Page, urls: @widest) == expected
     end
   end
 end

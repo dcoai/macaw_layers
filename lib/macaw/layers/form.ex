@@ -88,7 +88,10 @@ defmodule Macaw.Layers.Form do
   @type vocabulary :: %{optional(:keys) => [atom()], optional(:atoms) => [atom()]}
 
   @typedoc "`gates/3`'s and `read/3`'s options; the codec takes `vocabulary:`."
-  @type option :: {:limits, keyword() | map()} | {:vocabulary, vocabulary()}
+  @type option ::
+          {:limits, keyword() | map()}
+          | {:vocabulary, vocabulary()}
+          | {:urls, Url.Policy.t()}
 
   @doc """
   The value's map form: `{:ok, map}`, or every value and key without one, by path.
@@ -207,14 +210,32 @@ defmodule Macaw.Layers.Form do
   read as its string, and a `$atom` outside them is `{:unknown_atom, spelling}` at its
   path: the spelling, not a list of the type's atoms, which are the whole document's and
   not the position's (which values a position takes is the type's own check).
+
+  **The URL policy is the host's** (spec/01 §8.3). `urls:` the `Macaw.Layers.Url.Policy`
+  the host reads with; without it, `Url.Policy.new([])`, which allows nothing. Last, once
+  the type has judged the value, every URL the value holds is held to the policy, and one
+  it refuses is `{path, {:url, reason}}`, never quoting the URL: a document from elsewhere
+  uses no URL its host has not allowed. A `urls:` that is not a policy raises
+  `ArgumentError`.
   """
   @spec read(binary() | map(), module(), [option()]) :: {:ok, term()} | {:error, [Fault.t(), ...]}
   def read(input, type, opts \\ []) when is_atom(type) do
+    policy = policy(Keyword.get(opts, :urls, Url.Policy.new([])))
+
     with {:ok, map} <- gates(input, type, opts),
-         {:ok, value} <- from_map(Map.delete(map, @stamp), type, opts) do
-      Document.check(value, type)
+         {:ok, value} <- from_map(Map.delete(map, @stamp), type, opts),
+         {:ok, value} <- Document.check(value, type) do
+      case Url.Policy.check(value, policy) do
+        [] -> {:ok, value}
+        faults -> {:error, faults}
+      end
     end
   end
+
+  defp policy(%Url.Policy{} = policy), do: policy
+
+  defp policy(other),
+    do: raise(ArgumentError, "urls: a Macaw.Layers.Url.Policy, got #{inspect(other)}")
 
   # The type and the tables it reads with: its own, the `vocabulary:` merged over them.
   defp reader(type, opts) do

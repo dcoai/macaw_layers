@@ -26,7 +26,7 @@ None at runtime beyond Elixir (1.18 or newer, for its built-in `JSON`) and OTP. 
 ## 4. Order of work {#layers-order}
 
 Built in the family's order of work ([macaw_compose 00 §5](https://github.com/dcoai/macaw/blob/main/spec/00-overview.md#overview-order)), which puts first what adopters consume:
-1. **the document kernel** (step 2, macaw_compose#56): names, vocabularies and faults (#95), version lines (#96), the gates (#97), the forms (#98) and the digest (#99), tagged v0.1.0; then untrusted strings and the URL policy (#100);
+1. **the document kernel** (step 2, macaw_compose#56): names, vocabularies and faults (#95), version lines (#96), the gates (#97), the forms (#98) and the digest (#99), tagged v0.1.0; then untrusted strings and the URL policy (#100, done in macaw_layers#25–#27);
 2. **themes and the fragment machinery** (step 7, macaw_compose#94).
 
 Each is released by git tag. An adopter published on Hex (visualize) switches when `macaw_layers` is published on Hex, keeping its own definitions meanwhile ([macaw_compose 00 §5](https://github.com/dcoai/macaw/blob/main/spec/00-overview.md#overview-order)).

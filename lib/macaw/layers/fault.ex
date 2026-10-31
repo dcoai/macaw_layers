@@ -137,6 +137,17 @@ defmodule Macaw.Layers.Fault do
 
   defp kernel_words({:url, :no_host}), do: {:ok, "the URL has no host"}
 
+  defp kernel_words({:url, :scheme}),
+    do: {:ok, "the URL's scheme is refused: this host does not allow it"}
+
+  defp kernel_words({:url, :http}),
+    do: {:ok, "the URL is refused: http is not allowed by this host; use https"}
+
+  defp kernel_words({:url, :data_type}),
+    do: {:ok, "the URL is refused: this host does not allow data of its type"}
+
+  defp kernel_words({:url, :host}), do: {:ok, "the URL's host is not one this host allows"}
+
   defp kernel_words({:url, :subdomains}),
     do:
       {:ok,
