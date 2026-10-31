@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- CI runs the family's dependency advisories guard (`ci/advisories.exs`, with a reasoned allowlist that defaults empty), so a locked package with a security advisory, or a retired one, fails the pipeline (#24, macaw#214).
+
 ## v0.3.1 (2026-10-30)
 
 - `Macaw.Layers.Digest`: a struct whose fields are a layout of its contents answers its canonical term, which the digest encodes in its place wherever it sits; every other struct is its map, as before, so no existing digest changes. `Document.encode/1` and `Document.encoding_version/0` expose the canonical encoding, so a type can hash a large canonical term in parts with no encoder of its own (#18, #22, spec/01 §7).
