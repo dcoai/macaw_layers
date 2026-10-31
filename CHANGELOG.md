@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.4.0 (2026-10-31)
 
 - **Breaking:** a host's URL policy gates every read (spec/01 §8.3, #27, macaw#100). `Macaw.Layers.Url.Policy.new/1` allows exactly the schemes (https, http, data), hosts (`:any`, hosts, `*.domain`) and data images (png, jpeg, webp) it names, and nothing else can be named. `narrow/2` only takes away, and `check/2` finds every URL a value holds. `Form.read/3` takes `urls:` and reads under `Policy.new([])` without it, so a document holding a URL is refused until its host allows it. A document with no URL reads as before.
 - A URL is a kernel term, `Macaw.Layers.Url` (spec/01 §8.2, #26, macaw#100). `Url.new/2` judges it well formed: no relative URL, no userinfo, no whitespace or control character, placeholders `{name}`, and a `{s}` host with its subdomains. Its form is the `$url` tag, live in every table, and it is judged again when written. A fault never quotes the URL.
