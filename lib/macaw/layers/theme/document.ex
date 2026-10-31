@@ -150,10 +150,11 @@ defmodule Macaw.Layers.Theme.Document do
          :ok <- faults(variables(node, [:theme])),
          :ok <- faults(shape(node)) do
       theme = Theme.build(%{Theme.default() | dark: nil}, Map.put(node, :extensions, extensions))
+      unsafe = for {path, reason} <- Theme.unsafe(theme), do: {[:theme | path], reason}
 
-      case Theme.violations(theme) do
+      case unsafe ++ Enum.map(Theme.violations(theme), &contract/1) do
         [] -> {:ok, theme}
-        violations -> {:error, violations |> Enum.map(&contract/1) |> Fault.sort()}
+        faults -> {:error, Fault.sort(faults)}
       end
     end
   end

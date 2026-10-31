@@ -57,7 +57,7 @@ defmodule Macaw.Layers.Theme do
 
   import Macaw.Layers.Color, only: [sigil_RGB: 2]
 
-  alias Macaw.Layers.Color
+  alias Macaw.Layers.{Color, Untrusted}
   alias Macaw.Layers.Color.Typed
   alias Macaw.Layers.Theme.{Contract, Contrast, Extension, Names, Palette, Roles, Slots, Table}
 
@@ -538,6 +538,16 @@ defmodule Macaw.Layers.Theme do
 
     literals!(theme)
 
+    case unsafe(theme) do
+      [] ->
+        :ok
+
+      [{path, {:unsafe, kind}} | _] ->
+        raise ArgumentError,
+              "theme #{inspect(theme.name)}: #{Enum.join(path, ".")} is unsafe as a " <>
+                "#{kind}: #{unsafe_words(kind)} (spec/01 §8)"
+    end
+
     case check(theme) do
       :ok ->
         theme
@@ -548,6 +558,55 @@ defmodule Macaw.Layers.Theme do
                 message
     end
   end
+
+  @doc false
+  # The theme's untrusted text that is unsafe (spec/01 §8), `{path, {:unsafe, kind}}` by
+  # path from the theme: its `font_family`, and each own palette entry's string
+  # `font.family` and its `class`, in a list entry at the node's index. `defaults` is an
+  # adopter's node, not read here: the adopter judges it with `Macaw.Layers.Untrusted`.
+  @spec unsafe(t()) :: [Macaw.Layers.Fault.t()]
+  def unsafe(%__MODULE__{} = theme) do
+    family = Untrusted.check(:font_family, theme.font_family, [:font_family])
+
+    styles =
+      for {name, entry} <- Enum.sort(own_styles(theme)),
+          {node, path} <- entry_nodes(entry, [:styles, name]),
+          fault <- node_unsafe(node, path),
+          do: fault
+
+    family ++ styles
+  end
+
+  defp entry_nodes(entry, path) when is_list(entry),
+    do: for({node, i} <- Enum.with_index(entry), is_map(node), do: {node, path ++ [i]})
+
+  defp entry_nodes(entry, path) when is_map(entry), do: [{entry, path}]
+  defp entry_nodes(_entry, _path), do: []
+
+  defp node_unsafe(node, path) do
+    family =
+      case node do
+        %{font: %{family: family}} when is_binary(family) ->
+          Untrusted.check(:font_family, family, path ++ [:font, :family])
+
+        _other ->
+          []
+      end
+
+    class =
+      case node do
+        %{class: class} -> Untrusted.check(:class, class, path ++ [:class])
+        _other -> []
+      end
+
+    family ++ class
+  end
+
+  defp unsafe_words(:font_family),
+    do:
+      "a font family may not hold <, >, /, ;, {, }, \\ or a control character, and closes every quote"
+
+  defp unsafe_words(:class), do: "a class is CSS class names separated by spaces"
 
   @doc false
   # `merge/2`'s first half: the fields replaced and merged, the extensions checked, nothing

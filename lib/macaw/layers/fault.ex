@@ -115,6 +115,14 @@ defmodule Macaw.Layers.Fault do
     do: {:ok, "#{inspect(tag)} is not a tag this document reads"}
 
   defp kernel_words({:retired_tag, tag, why}), do: {:ok, "#{inspect(tag)} #{why}"}
+
+  defp kernel_words({:unsafe, :font_family}),
+    do:
+      {:ok,
+       "a font family may not hold <, >, /, ;, {, }, \\ or a control character, and closes every quote"}
+
+  defp kernel_words({:unsafe, :class}), do: {:ok, "must be CSS class names separated by spaces"}
+  defp kernel_words({:unsafe, :identifier}), do: {:ok, "must be one CSS identifier"}
   defp kernel_words(_reason), do: :error
 
   defp type_words(:string), do: {:ok, "a string"}

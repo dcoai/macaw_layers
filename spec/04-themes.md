@@ -224,7 +224,7 @@ the $rgb payload encode_value writes of any literal decodes to that literal, as 
 - **`colors`** — the theme's own part of its color table (§2.2).
 - **`styles`** — each palette name of §2.4 to its entry.
 - **`defaults`** — the theme's own root defaults, an adopter's node (visualize's `:defaults`, its spec/14 §3.8), keyed by name, carried and merged key by key and otherwise not read here: its names are strings and the words of its entries are kept as given.
-- **`font_family`** — a CSS font-family string; **`font_size`, `label_size`, `title_size`** — numbers in pixels.
+- **`font_family`** — a CSS font-family string, held to the untrusted-text rule (spec/01 §8.1: no `<`, `>`, `/`, `;`, `{`, `}`, `\`, control character or open quote), as is a palette entry's string `font.family` and its `class`; **`font_size`, `label_size`, `title_size`** — numbers in pixels.
 - **`dark` and `light`** — the name of the built-in theme that stands for this one in the viewer's dark or light color scheme, a string as `name` is (an atom given is its string), or `nil` (§6).
 - **`extensions`** — the registered extensions (§3.4), `[]` by default.
 

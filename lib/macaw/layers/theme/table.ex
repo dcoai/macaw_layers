@@ -276,20 +276,23 @@ defmodule Macaw.Layers.Theme.Table do
   @doc false
   # A value as CSS writes it: a size in px, a literal color its CSS text (spec/04 §1.6), and
   # a string with the characters that would end its declaration, its rule or a `<style>`
-  # around the sheet written as CSS escapes.
+  # around the sheet, and every control character, written as CSS escapes. A reader refuses
+  # these in a font family (spec/01 §8); the writer does not rely on it.
   @spec css_value(atom(), term()) :: String.t()
   def css_value(:size, n), do: "#{n}px"
   def css_value(:color, %Color{} = literal), do: Color.to_css(literal)
   def css_value(_kind, value) when is_binary(value), do: css_escape(value)
   def css_value(_kind, value), do: to_string(value)
 
+  @escaped ["<", ">", ";", "{", "}", "\\" | Enum.map(Enum.to_list(0..31) ++ [127], &<<&1>>)]
+
   defp css_escape(value) do
-    case :binary.match(value, ["<", ">", ";", "{", "}", "\\"]) do
+    case :binary.match(value, @escaped) do
       :nomatch ->
         value
 
       _found ->
-        String.replace(value, ["<", ">", ";", "{", "}", "\\"], fn char ->
+        String.replace(value, @escaped, fn char ->
           "\\" <> (char |> :binary.first() |> Integer.to_string(16)) <> " "
         end)
     end

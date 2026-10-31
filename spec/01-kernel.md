@@ -366,9 +366,35 @@ a function, a PID, a reference, an improper list and a map holding a PID each ra
 
 ## 8. Untrusted strings {#kernel-untrusted}
 
-<!-- surfex: deferred #100: untrusted strings and the URL policy are a proposal of their own -->
+<!-- surfex: deferred #100: the URL policy (macaw_layers#26, #27) -->
 
 **Untrusted strings are sanitized where they are read and escaped where they are written,** and **URLs are checked by a host policy** before a document may use one. Which strings and URLs a document holds is the document type's to say; the kernel supplies the checks so every type applies them the same way.
+
+### 8.1 Untrusted text {#kernel-untrusted-text}
+
+A document may come from a tenant or a store, so a string it holds that is written into CSS, SVG or a page is untrusted. **It holds only what its context can carry, judged on the value** by the type's `validate/1` (or, for a theme, its construction), so a value built in Elixir is held to the same rules as one read. `Macaw.Layers.Untrusted` has the checks, and `check(kind, value, path)` gives the fault, `{path, {:unsafe, kind}}`:
+
+| Kind | A string of this kind | Refused |
+|---|---|---|
+| `:font_family` | a font family list, `Inter, 'Segoe UI', sans-serif`: commas, spaces and quotes stay | `<`, `>`, `/`, `;`, `{`, `}`, `\`, a control character (C0, DEL, C1), invalid UTF-8, and a quote left open, which would run past its declaration |
+| `:class` | one or more CSS class names separated by spaces, each `-?[_a-zA-Z][_a-zA-Z0-9-]*` | anything else: the empty string and a non-string among them |
+| `:identifier` | one CSS identifier, `-?[_a-zA-Z][_a-zA-Z0-9-]*`, for a type's own names written into CSS (an adopter's keyframes) | anything else |
+
+**The kernel's own untrusted text is a theme's** ([04 §2](04-themes.md#themes-theme)): its `font_family`, and in each of its own palette entries (a node, or each node of a list entry, at its index) a string `font.family` and a `class`. A theme document refuses each at its path (`[:theme, :font_family]`, `[:theme, :styles, name, :font, :family]`, `[:theme, :styles, name, i, :class]`) beside its contract faults; `Theme.new/1` and `merge/2` raise `ArgumentError` naming the path and the rule. A theme's `defaults` is an adopter's node, not read by the kernel: the adopter judges what it writes from it with these checks. `Fault.format/2` words the faults.
+
+**Escaped where written.** A writer never relies on the reader. The theme's stylesheet (`Macaw.Layers.Theme.Sheet`) writes `<`, `>`, `;`, `{`, `}`, `\` and every control character in a value as CSS escapes (`;` as `\3B `, a line break as `\A `), so a value never ends its declaration or its rule, nor a `<style>` around the sheet. Quotes are written as they are, since a family list needs them; the reader refuses one left open. Strings written into HTML (the core's cells, its built-in table) are escaped by HEEx and `Phoenix.HTML`.
+
+```test:untrusted-text-checks
+font_family?/1 passes a family list with quotes and commas, and refuses markup, rule, escape and control characters (C1 too), invalid UTF-8 and an open quote; class?/1 passes space-separated class names and refuses the rest; identifier?/1 is one name; check/3 is the fault at the path
+```
+
+```test:untrusted-text-theme
+a theme document refuses an unsafe font_family, palette font.family (in a node and in a list entry) and class at their paths, the JSON form of an injection too; Theme.new/1 raises naming the path; every built-in theme passes
+```
+
+```test:untrusted-text-escape
+the stylesheet writes a value's rule and control characters as CSS escapes, so a value that skipped the checks adds no declaration
+```
 
 ## 9. Optional callbacks {#kernel-callbacks}
 
