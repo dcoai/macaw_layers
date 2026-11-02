@@ -109,6 +109,26 @@ defmodule Macaw.Layers.Fault do
   defp kernel_words({:limit, :items, max, given}),
     do: {:ok, "holds at least #{given} items; the limit items is #{max}"}
 
+  defp kernel_words({:limit_value, default}),
+    do:
+      {:ok, "must be a positive integer up to the default #{default}, or {:raise, max} above it"}
+
+  defp kernel_words({:limit_loosened, default}),
+    do:
+      {:ok,
+       "is above the default #{default}; a host raises a limit only by saying so, {:raise, max}"}
+
+  defp kernel_words({:limit_not_raised, default}),
+    do:
+      {:ok,
+       "raises the limit to no more than its default #{default}; tighten it with a plain value"}
+
+  defp kernel_words(:needs_data_scheme),
+    do: {:ok, "allows data: types only with \"data\" among the schemes"}
+
+  defp kernel_words(:needs_data_types),
+    do: {:ok, "allows \"data\" only with the types it allows, as data: [...]"}
+
   defp kernel_words({:json, message}), do: {:ok, "JSON does not parse: #{message}"}
 
   defp kernel_words({:unknown_tag, tag}),
@@ -165,6 +185,8 @@ defmodule Macaw.Layers.Fault do
   defp type_words(:boolean), do: {:ok, "true or false"}
   defp type_words(:map), do: {:ok, "a map"}
   defp type_words(:list), do: {:ok, "a list"}
+  defp type_words(:keyword), do: {:ok, "a keyword list"}
+  defp type_words(:host), do: {:ok, "a host, or \"*.domain\" for any host under the domain"}
 
   defp type_words(:term),
     do: {:ok, "a value with a document form: no function, PID, reference, port, tuple or struct"}

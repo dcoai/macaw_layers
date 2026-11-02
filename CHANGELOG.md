@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Breaking:** a host's limits and URL policy are values (#32, #31, macaw#243). `Limits.new/1`, `Url.Policy.new/1` and `Url.Policy.narrow/2` answer `{:ok, value}` or every fault by option path (`{:limit_loosened, default}`, `{:limit_value, default}`, `{:limit_not_raised, default}`, `:needs_data_scheme`, `:needs_data_types`, `{:type, :host}`, …, each worded by `Fault.format/2`) instead of raising `ArgumentError`. `new!/1` and `narrow!/2` raise exactly there, for configuration written in code: a caller of `Policy.new/1` or `Limits.new/1` that wants the struct moves to the `!` twin. `Form.gates/3` and `read/3` answer limits they can't build as faults under `[:limits]`, reading nothing.
+
 ## v0.4.0 (2026-10-31)
 
 - **Breaking:** a host's URL policy gates every read (spec/01 §8.3, #27, macaw#100). `Macaw.Layers.Url.Policy.new/1` allows exactly the schemes (https, http, data), hosts (`:any`, hosts, `*.domain`) and data images (png, jpeg, webp) it names, and nothing else can be named. `narrow/2` only takes away, and `check/2` finds every URL a value holds. `Form.read/3` takes `urls:` and reads under `Policy.new([])` without it, so a document holding a URL is refused until its host allows it. A document with no URL reads as before.

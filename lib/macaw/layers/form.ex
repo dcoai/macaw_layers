@@ -180,16 +180,23 @@ defmodule Macaw.Layers.Form do
   5. **recount** `depth` and `items`, since a migration can grow a document.
 
   `type` implements `Macaw.Layers.Version`. `limits:` tightens the limits, or raises one by
-  name, as `Macaw.Layers.Limits.new/1` takes them. Nothing in the document is evaluated,
-  and its value is not judged: that is `read/3`.
+  name, as `Macaw.Layers.Limits.new/1` takes them; limits it refuses are its faults under
+  `[:limits]`, before any input is read. Nothing in the document is evaluated, and its
+  value is not judged: that is `read/3`.
   """
   @spec gates(binary() | map(), module(), [option()]) :: {:ok, map()} | {:error, [Fault.t(), ...]}
   def gates(input, type, opts \\ []) when is_atom(type) do
-    limits = Limits.new(Keyword.get(opts, :limits, []))
-
-    with {:ok, map} <- decode_input(input, limits),
+    with {:ok, limits} <- limits(Keyword.get(opts, :limits, [])),
+         {:ok, map} <- decode_input(input, limits),
          {:ok, map} <- Version.migrate(map, type) do
       recount(map, limits)
+    end
+  end
+
+  defp limits(given) do
+    case Limits.new(given) do
+      {:ok, limits} -> {:ok, limits}
+      {:error, faults} -> {:error, for({path, reason} <- faults, do: {[:limits | path], reason})}
     end
   end
 
@@ -212,7 +219,8 @@ defmodule Macaw.Layers.Form do
   not the position's (which values a position takes is the type's own check).
 
   **The URL policy is the host's** (spec/01 §8.3). `urls:` the `Macaw.Layers.Url.Policy`
-  the host reads with; without it, `Url.Policy.new([])`, which allows nothing. Last, once
+  the host reads with; without it, the empty policy (`Url.Policy.new([])`'s), which allows
+  nothing. Last, once
   the type has judged the value, every URL the value holds is held to the policy, and one
   it refuses is `{path, {:url, reason}}`, never quoting the URL: a document from elsewhere
   uses no URL its host has not allowed. A `urls:` that is not a policy raises
@@ -220,7 +228,7 @@ defmodule Macaw.Layers.Form do
   """
   @spec read(binary() | map(), module(), [option()]) :: {:ok, term()} | {:error, [Fault.t(), ...]}
   def read(input, type, opts \\ []) when is_atom(type) do
-    policy = policy(Keyword.get(opts, :urls, Url.Policy.new([])))
+    policy = policy(Keyword.get(opts, :urls, %Url.Policy{}))
 
     with {:ok, map} <- gates(input, type, opts),
          {:ok, value} <- from_map(Map.delete(map, @stamp), type, opts),

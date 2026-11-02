@@ -115,7 +115,7 @@ defmodule Macaw.Layers.DocumentTest do
   test "a million deep, or a million entries, is refused at the first limit with bounded work" do
     deep = String.duplicate("[", 1_000_000)
     wide = "[" <> String.duplicate("1,", 1_000_000) <> "1]"
-    limits = Limits.new(items: 1_000)
+    limits = Limits.new!(items: 1_000)
 
     {work, result} = reductions(fn -> Scan.scan(deep, limits) end)
     assert {:error, {path, {:limit, :depth, 64, 65}}} = result
@@ -136,7 +136,7 @@ defmodule Macaw.Layers.DocumentTest do
 
   @tag verifies: "gates-scan-paths"
   test "the scan's fault names the container's path, and strings are not structure" do
-    limits = Limits.new(depth: 3)
+    limits = Limits.new!(depth: 3)
 
     assert Scan.scan(~s({"a": [1, "x]}{,\\"", {"b": [3]}]}), limits) ==
              {:error, {["a", 2, "b"], {:limit, :depth, 3, 4}}}
@@ -144,10 +144,10 @@ defmodule Macaw.Layers.DocumentTest do
     assert Scan.scan(~s({"k\\u0041\\"": {"n": [[1]]}}), limits) ==
              {:error, {["kA\"", "n", 0], {:limit, :depth, 3, 4}}}
 
-    assert Scan.scan(~s({"a": "[[[[", "b": [1, 2, 3]}), Limits.new(items: 2)) ==
+    assert Scan.scan(~s({"a": "[[[[", "b": [1, 2, 3]}), Limits.new!(items: 2)) ==
              {:error, {["b"], {:limit, :items, 2, 3}}}
 
-    assert Scan.scan(~s({"a": 1, "b": 2, "c": 3}), Limits.new(items: 2)) ==
+    assert Scan.scan(~s({"a": 1, "b": 2, "c": 3}), Limits.new!(items: 2)) ==
              {:error, {[], {:limit, :items, 2, 3}}}
 
     assert Scan.scan(~s([{"a": "]]]]"}, [true, null, -1.5e3]]), limits) == :ok
@@ -172,7 +172,7 @@ defmodule Macaw.Layers.DocumentTest do
             depth <- integer(1..6),
             items <- integer(1..6)
           ) do
-      limits = Limits.new(depth: depth, items: items)
+      limits = Limits.new!(depth: depth, items: items)
       walked = Limits.structure(value, limits)
 
       case Scan.scan(json(value), limits) do
@@ -290,30 +290,44 @@ defmodule Macaw.Layers.DocumentTest do
   @tag verifies: "gates-limits"
   test "limits tighten, keep their defaults otherwise, and never loosen" do
     assert Limits.defaults() == %{bytes: 8_000_000, depth: 64, items: 100_000}
-    assert Limits.new(items: 10) == %{bytes: 8_000_000, depth: 64, items: 10}
-    assert Limits.new(%{depth: 3, bytes: 100}) == %{bytes: 100, depth: 3, items: 100_000}
-    assert Limits.new([]) == Limits.defaults()
+    assert Limits.new(items: 10) == {:ok, %{bytes: 8_000_000, depth: 64, items: 10}}
+    assert Limits.new(%{depth: 3, bytes: 100}) == {:ok, %{bytes: 100, depth: 3, items: 100_000}}
+    assert Limits.new([]) == {:ok, Limits.defaults()}
 
-    for bad <- [
-          [items: 100_001],
-          [depth: 65],
-          [bytes: 8_000_001],
-          [items: 0],
-          [depth: -1],
-          [items: 1.5],
-          [items: "5"],
-          [rows: 3]
+    # Each refusal is a fault at the limit's name, every one at once, and never a raise.
+    for {bad, faults} <- [
+          {[items: 100_001], [{[:items], {:limit_loosened, 100_000}}]},
+          {[depth: 65], [{[:depth], {:limit_loosened, 64}}]},
+          {[bytes: 8_000_001], [{[:bytes], {:limit_loosened, 8_000_000}}]},
+          {[items: 0], [{[:items], {:limit_value, 100_000}}]},
+          {[depth: -1], [{[:depth], {:limit_value, 64}}]},
+          {[items: 1.5], [{[:items], {:limit_value, 100_000}}]},
+          {[items: "5"], [{[:items], {:limit_value, 100_000}}]},
+          {[rows: 3], [{[:rows], :unknown_key}]},
+          {[rows: 3, depth: 65], [{[:depth], {:limit_loosened, 64}}, {[:rows], :unknown_key}]},
+          {[:items], [{[], {:type, :keyword}}]},
+          {"items", [{[], {:type, :keyword}}]}
         ] do
-      assert_raise ArgumentError, fn -> Limits.new(bad) end
+      assert Limits.new(bad) == {:error, faults}, inspect(bad)
+      assert_raise ArgumentError, ~r/the limits can't be built/, fn -> Limits.new!(bad) end
     end
 
-    assert_raise ArgumentError, fn -> Form.read("{}", Page, limits: [items: 200_000]) end
+    # Every fault is worded by the kernel.
+    for reason <- [{:limit_loosened, 64}, {:limit_value, 64}, {:limit_not_raised, 64}],
+        do: refute(Macaw.Layers.Fault.format({[:depth], reason}) =~ "{:limit")
+
+    # A reader answers its limits' faults under :limits, reading nothing.
+    assert Form.read("{}", Page, limits: [items: 200_000]) ==
+             {:error, [{[:limits, :items], {:limit_loosened, 100_000}}]}
+
+    assert Form.gates("not json", Page, limits: [rows: 1]) ==
+             {:error, [{[:limits, :rows], :unknown_key}]}
   end
 
   @tag verifies: "gates-limits-raise"
   test "a host raises a named limit only by saying so, and the raised value still holds" do
-    assert Limits.new(items: {:raise, 500_000}) == %{bytes: 8_000_000, depth: 64, items: 500_000}
-    assert Limits.new(depth: {:raise, 65}, items: 10).depth == 65
+    assert Limits.new!(items: {:raise, 500_000}) == %{bytes: 8_000_000, depth: 64, items: 500_000}
+    assert Limits.new!(depth: {:raise, 65}, items: 10).depth == 65
 
     # One entry over the default reads under a raise, and one over the raise is refused.
     blocks = fn n -> JSON.encode!(%{"title" => "t", "blocks" => List.duplicate(["x"], n)}) end
@@ -329,14 +343,15 @@ defmodule Macaw.Layers.DocumentTest do
     assert Form.read(blocks.(100_002), Page, limits: [items: {:raise, 100_001}]) ==
              {:error, [{["blocks"], {:limit, :items, 100_001, 100_002}}]}
 
-    for bad <- [
-          [items: {:raise, 100_000}],
-          [items: {:raise, 10}],
-          [items: {:raise, 1.5e6}],
-          [items: {:lift, 200_000}],
-          [rows: {:raise, 5}]
+    for {bad, faults} <- [
+          {[items: {:raise, 100_000}], [{[:items], {:limit_not_raised, 100_000}}]},
+          {[items: {:raise, 10}], [{[:items], {:limit_not_raised, 100_000}}]},
+          {[items: {:raise, 1.5e6}], [{[:items], {:limit_value, 100_000}}]},
+          {[items: {:lift, 200_000}], [{[:items], {:limit_value, 100_000}}]},
+          {[rows: {:raise, 5}], [{[:rows], :unknown_key}]}
         ] do
-      assert_raise ArgumentError, fn -> Limits.new(bad) end
+      assert Limits.new(bad) == {:error, faults}, inspect(bad)
+      assert_raise ArgumentError, fn -> Limits.new!(bad) end
     end
   end
 

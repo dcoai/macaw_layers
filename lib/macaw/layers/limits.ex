@@ -12,7 +12,7 @@ defmodule Macaw.Layers.Limits do
   limit:** a host loading untrusted input knows its inputs and lowers the numbers at its
   layer, and a limit it does not name keeps its default. **A host may raise a limit only
   by saying so, per limit:** `{:raise, max}` for a host whose inputs are trusted and large
-  (a bundle import). A plain value above the default still raises, so no limit is loosened
+  (a bundle import). A plain value above the default is a fault, so no limit is loosened
   by mistake.
 
   A fault is `{path, {:limit, name, max, given}}`, worded by `Macaw.Layers.Fault.format/2`.
@@ -36,50 +36,78 @@ defmodule Macaw.Layers.Limits do
   def defaults, do: @defaults
 
   @doc """
-  The limits a reader applies: `given` over `defaults/0`. A plain value tightens a limit;
-  `{:raise, max}` raises it above its default.
+  The limits a reader applies, `given` over `defaults/0`: `{:ok, limits}`, or every fault
+  of `given` by its name. A plain value tightens a limit; `{:raise, max}` raises it above
+  its default.
 
-  Raises `ArgumentError` for a name that is not a limit, a value that is not a positive
-  integer, a plain value above the default (a host can't loosen a sanity limit by mistake)
-  and a raise that is not above it.
+  The faults: a name that is not a limit, `:unknown_key`; a value that is neither a
+  positive integer nor `{:raise, max}`, `{:limit_value, default}`; a plain value above the
+  default, `{:limit_loosened, default}` (a host can't loosen a sanity limit by mistake);
+  a raise that is not above it, `{:limit_not_raised, default}`; and `given` neither a
+  keyword list nor a map, `{:type, :keyword}` at `[]`.
 
-      iex> Macaw.Layers.Limits.new(items: 10).items
+      iex> {:ok, limits} = Macaw.Layers.Limits.new(items: 10)
+      iex> limits.items
       10
 
-      iex> Macaw.Layers.Limits.new(items: {:raise, 500_000}).items
+      iex> {:ok, limits} = Macaw.Layers.Limits.new(items: {:raise, 500_000})
+      iex> limits.items
       500000
+
+      iex> Macaw.Layers.Limits.new(items: 500_000, pages: 3)
+      {:error, [{[:items], {:limit_loosened, 100000}}, {[:pages], :unknown_key}]}
   """
-  @spec new(keyword() | map()) :: t()
-  def new(given) when is_list(given) or is_map(given) do
-    Enum.reduce(given, @defaults, fn
-      {name, max}, acc when is_map_key(@defaults, name) and is_integer(max) and max > 0 ->
-        if max > @defaults[name] do
-          raise ArgumentError,
-                "limit #{name} may be tightened, or raised with {:raise, #{max}}: " <>
-                  "#{max} is above the default #{@defaults[name]}"
+  @spec new(keyword() | map()) :: {:ok, t()} | {:error, [Fault.t(), ...]}
+  def new(given) when is_map(given) and not is_struct(given), do: given |> Map.to_list() |> new()
+
+  def new(given) when is_list(given) do
+    {limits, faults} =
+      Enum.reduce(given, {@defaults, []}, fn entry, {acc, faults} ->
+        case limit(entry) do
+          {:ok, name, max} -> {Map.put(acc, name, max), faults}
+          {:error, fault} -> {acc, [fault | faults]}
         end
+      end)
 
-        Map.put(acc, name, max)
-
-      {name, {:raise, max}}, acc when is_map_key(@defaults, name) and is_integer(max) ->
-        if max <= @defaults[name] do
-          raise ArgumentError,
-                "limit #{name} is raised above its default #{@defaults[name]}, " <>
-                  "not to #{max}; tighten it with a plain value"
-        end
-
-        Map.put(acc, name, max)
-
-      {name, max}, _acc when is_map_key(@defaults, name) ->
-        raise ArgumentError,
-              "limit #{name} must be a positive integer, or {:raise, max} above the default, " <>
-                "got: #{inspect(max)}"
-
-      {name, _max}, _acc ->
-        raise ArgumentError,
-              "not a limit: #{inspect(name)}; the limits are #{inspect(Map.keys(@defaults))}"
-    end)
+    case faults do
+      [] -> {:ok, limits}
+      faults -> {:error, Fault.sort(faults)}
+    end
   end
+
+  def new(_other), do: {:error, [{[], {:type, :keyword}}]}
+
+  @doc "`new/1`, or an `ArgumentError` naming every fault: a host's limits written in code."
+  @spec new!(keyword() | map()) :: t()
+  def new!(given) do
+    case new(given) do
+      {:ok, limits} ->
+        limits
+
+      {:error, faults} ->
+        raise ArgumentError,
+              "the limits can't be built:\n" <>
+                Enum.map_join(faults, "\n", &("  " <> Fault.format(&1, root: "limits")))
+    end
+  end
+
+  defp limit({name, max}) when is_map_key(@defaults, name) and is_integer(max) and max > 0 do
+    if max > @defaults[name],
+      do: {:error, {[name], {:limit_loosened, @defaults[name]}}},
+      else: {:ok, name, max}
+  end
+
+  defp limit({name, {:raise, max}}) when is_map_key(@defaults, name) and is_integer(max) do
+    if max > @defaults[name],
+      do: {:ok, name, max},
+      else: {:error, {[name], {:limit_not_raised, @defaults[name]}}}
+  end
+
+  defp limit({name, _max}) when is_map_key(@defaults, name),
+    do: {:error, {[name], {:limit_value, @defaults[name]}}}
+
+  defp limit({name, _max}) when is_atom(name), do: {:error, {[name], :unknown_key}}
+  defp limit(_entry), do: {:error, {[], {:type, :keyword}}}
 
   @doc """
   Every `depth` and `items` fault of a decoded term, ordered by path.

@@ -185,7 +185,7 @@ Faults from one gate stop the gates after it: a document over a limit is not dec
 | `depth` | `64` | how deeply objects and arrays nest; the document itself is depth 1 |
 | `items` | `100_000` | the entries any one object or array holds |
 
-- **A host may tighten every limit,** by `limits:` in `gates/3`'s and `read/3`'s options; a limit it does not name keeps its default. A plain value above the default, one that is not a positive integer, or a name that is not a limit raises `ArgumentError` when the limits are built (`Limits.new/1`): a host can't loosen a sanity limit by mistake.
+- **A host may tighten every limit,** by `limits:` in `gates/3`'s and `read/3`'s options; a limit it does not name keeps its default. `Limits.new/1` answers `{:ok, limits}` or every fault of the given limits by name: a plain value above the default, `{:limit_loosened, default}` (a host can't loosen a sanity limit by mistake); a value that is neither a positive integer nor `{:raise, max}`, `{:limit_value, default}`; a raise not above the default, `{:limit_not_raised, default}`; and a name that is not a limit, `:unknown_key`. `Limits.new!/1` raises `ArgumentError` exactly there, for limits written in code. A reader given limits it can't build answers their faults under `[:limits]` before reading anything.
 - **A host may raise a limit only by naming the raise,** per limit: `limits: [items: {:raise, 500_000}]`. The host knows its inputs are trusted and large (a bundle import of a whole library); Macaw knows only generic sanity values. A raise not above the default raises `ArgumentError`, so a raise always says what it is, and a document over the raised value is still refused with the same `{:limit, name, max, given}` fault.
 - **Depth:** a container beyond the limit is reported once, at its own path, as `{path, {:limit, :depth, max, max + 1}}`, and nothing inside it is walked.
 - **Items:** a container over the limit is reported at its own path as `{path, {:limit, :items, max, given}}`. The scan stops once a container holds one entry more than the limit, so its *given* is `max + 1`; the walk of a map form counts every entry. A key that appears twice in one object is counted twice by the scan, as the document holds it twice.
@@ -225,7 +225,7 @@ a migration that grows a document past the depth or items limit is refused after
 ```
 
 ```test:gates-limits
-Limits.new/1 tightens a named limit and keeps the rest at their defaults; a loosened limit, a non-positive or non-integer value, and an unknown name each raise ArgumentError
+Limits.new/1 tightens a named limit and keeps the rest at their defaults; a loosened limit, a non-positive or non-integer value, and an unknown name are each a fault at the name, all at once, new!/1 raising there; a reader answers bad limits under :limits
 ```
 
 ```test:gates-limits-raise
@@ -437,9 +437,9 @@ a document holding a URL digests alike for the same text and subdomains, and apa
 | `hosts` | `:any`, or a list of hosts (an IPv6 literal in its brackets) and `"*.domain"`, any host under the domain (not the domain itself), lower-cased and matched without regard to case | `[]` |
 | `data` | a list drawn from `"image/png"`, `"image/jpeg"` and `"image/webp"`, the types a `data:` URL may have: `image/svg+xml` can carry script, and no other type can be allowed | `[]` |
 
-An unknown key, a scheme or a data type outside its set, a host that is not one, and `data` types without the `data` scheme or the reverse each raise `ArgumentError`: what can never be allowed is a mistake, not a setting. The loosest policy a host can write is https and http to any host, and those images.
+`Policy.new/1` answers `{:ok, policy}` or every fault of `opts` by key, all at once: an unknown key, `:unknown_key`; a scheme or a data type outside its set, `{:enum, allowed}` at its index; a host that is not one, `{:type, :host}` at its index; a key's value of the wrong shape, `{:type, …}`; `data` types without the `data` scheme, `:needs_data_scheme` at `[:data]`, and the reverse, `:needs_data_types` at `[:schemes]`. What can never be allowed is a mistake, not a setting, and `Policy.new!/1` raises `ArgumentError` exactly there, for a policy written in code. The loosest policy a host can write is https and http to any host, and those images.
 
-**A read may be stricter than its host, never looser.** `Policy.narrow(policy, opts)` takes `new/1`'s keys and keeps, for each key given, only what both allow: the schemes and data types in both, and the hosts the read names that the policy covers (a host it names or a wildcard covers, or a wildcard under one of its own); `:any` narrows to the other's list. A key not given keeps the policy's.
+**A read may be stricter than its host, never looser.** `Policy.narrow(policy, opts)` takes `new/1`'s keys and keeps, for each key given, only what both allow: the schemes and data types in both, and the hosts the read names that the policy covers (a host it names or a wildcard covers, or a wildcard under one of its own); `:any` narrows to the other's list. A key not given keeps the policy's. It answers `{:ok, policy}`, or `opts`' faults as `new/1` gives them; `narrow!/2` raises there.
 
 **What a policy refuses**, `Policy.allows(policy, url)`, `:ok` or `{:error, reason}`, read from the URL's text:
 
@@ -450,14 +450,14 @@ An unknown key, a scheme or a data type outside its set, a host that is not one,
 | `:data_type` | is a `data:` URL of a type the policy does not allow |
 | `:host` | has no host, or a host the policy does not list; a `{s}` host is checked once for each of its subdomains, and refused if any one is |
 
-**Every URL a value holds is held to it.** `Policy.check(value, policy)` walks the value, its maps, lists, tuples and structs, and gives `{path, {:url, reason}}` for each URL the policy refuses, ordered by path. `Form.read/3` takes `urls:`, the policy, and runs `check/2` last, once the type has judged the value; without `urls:` it reads under `Policy.new([])`, so a document from elsewhere uses no URL its host has not allowed. A `urls:` that is not a policy raises `ArgumentError`. A document holding no URL reads as it did. Like a structural refusal, a policy's fault names the path and the reason, **never the URL**, and `Fault.format/2` words it.
+**Every URL a value holds is held to it.** `Policy.check(value, policy)` walks the value, its maps, lists, tuples and structs, and gives `{path, {:url, reason}}` for each URL the policy refuses, ordered by path. `Form.read/3` takes `urls:`, the policy, and runs `check/2` last, once the type has judged the value; without `urls:` it reads under the empty policy, `Policy.new([])`'s, so a document from elsewhere uses no URL its host has not allowed. A `urls:` that is not a policy raises `ArgumentError`. A document holding no URL reads as it did. Like a structural refusal, a policy's fault names the path and the reason, **never the URL**, and `Fault.format/2` words it.
 
 ```test:url-policy-rules
 https passes and javascript, file, ftp and a relative URL do not; data is png, jpeg or webp and only the types named, never svg; http passes only where the policy allows it, and narrowing cannot loosen that; a host list, its *.domain and its {s} checked per subdomain, case aside, an IPv6 literal, and a read narrowing it; a refusal names the path and the reason, never the URL
 ```
 
 ```test:url-policy-new
-new([]) allows nothing and new/1 normalizes hosts; an unknown key, a scheme or data type outside its set, a bad host, and data types without the data scheme (or the reverse) each raise
+new([]) allows nothing and new/1 normalizes hosts; an unknown key, a scheme or data type outside its set, a bad host, and data types without the data scheme (or the reverse) are each a fault by key and index, all at once and worded by the kernel, new!/1 raising exactly there; narrow/2 answers bad options as faults too
 ```
 
 ```test:url-policy-read

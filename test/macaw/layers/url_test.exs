@@ -35,7 +35,7 @@ defmodule Macaw.Layers.UrlTest do
     def atoms, do: Vocabulary.table([])
   end
 
-  @widest Url.Policy.new(
+  @widest Url.Policy.new!(
             schemes: ["https", "http", "data"],
             hosts: :any,
             data: ["image/png", "image/jpeg", "image/webp"]

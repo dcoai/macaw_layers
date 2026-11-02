@@ -39,7 +39,7 @@ defmodule Macaw.Layers.Url.PolicyTest do
     defstruct [:url]
   end
 
-  @https Policy.new(schemes: ["https"], hosts: :any)
+  @https Policy.new!(schemes: ["https"], hosts: :any)
 
   # The reason a JSON document holding `text` (a template's with `subdomains`) is refused
   # under the policy, or :ok.
@@ -65,7 +65,7 @@ defmodule Macaw.Layers.Url.PolicyTest do
 
   @tag verifies: "url-policy-rules"
   test "data is an image of png, jpeg or webp, never svg, and only the types named" do
-    images = Policy.new(schemes: ["data"], data: ["image/png", "image/webp"])
+    images = Policy.new!(schemes: ["data"], data: ["image/png", "image/webp"])
     assert url_fault("data:image/png;base64,{z}{x}{y}", images) == :ok
     assert url_fault("DATA:image/webp,{z}{x}{y}", images) == :ok
     assert url_fault("data:image/jpeg,{z}", images) == :data_type
@@ -73,28 +73,27 @@ defmodule Macaw.Layers.Url.PolicyTest do
     assert url_fault("data:text/html,{z}{x}{y}", images) == :data_type
     assert url_fault("data:image/png,{z}", @https) == :scheme
 
-    assert_raise ArgumentError, ~r/image\/svg\+xml/, fn ->
-      Policy.new(schemes: ["data"], data: ["image/svg+xml"])
-    end
+    assert Policy.new(schemes: ["data"], data: ["image/svg+xml"]) ==
+             {:error, [{[:data, 0], {:enum, ["image/png", "image/jpeg", "image/webp"]}}]}
   end
 
   @tag verifies: "url-policy-rules"
   test "http passes only where the policy allows it, and a narrowed policy cannot loosen that" do
     http = "http://tile.example/{z}/{x}/{y}.png"
-    both = Policy.new(schemes: ["https", "http"], hosts: :any)
+    both = Policy.new!(schemes: ["https", "http"], hosts: :any)
 
     assert url_fault(http, @https) == :http
-    assert url_fault(http, Policy.narrow(@https, schemes: ["https", "http"])) == :http
+    assert url_fault(http, Policy.narrow!(@https, schemes: ["https", "http"])) == :http
     assert url_fault(http, both) == :ok
-    assert url_fault(http, Policy.narrow(both, schemes: ["https"])) == :http
-    assert url_fault(http, Policy.new(schemes: ["data"], data: ["image/png"])) == :scheme
+    assert url_fault(http, Policy.narrow!(both, schemes: ["https"])) == :http
+    assert url_fault(http, Policy.new!(schemes: ["data"], data: ["image/png"])) == :scheme
   end
 
   @tag verifies: "url-policy-rules"
   test "a host list, its *.domain and its {s} checked for every subdomain, a read narrowing it" do
     url = "https://{s}.tile.example/{z}/{x}/{y}.png"
     abc = ["a", "b", "c"]
-    hosts = &Policy.new(schemes: ["https"], hosts: &1)
+    hosts = &Policy.new!(schemes: ["https"], hosts: &1)
 
     assert url_fault(url, hosts.(["*.tile.example"]), abc) == :ok
     assert url_fault(url, hosts.(["a.tile.example", "b.tile.example"]), abc) == :host
@@ -110,15 +109,15 @@ defmodule Macaw.Layers.Url.PolicyTest do
     # A read naming a host the policy does not allow gains nothing.
     tiles = hosts.(["*.tile.example"])
 
-    assert url_fault("https://evil.example/{z}", Policy.narrow(tiles, hosts: ["evil.example"])) ==
+    assert url_fault("https://evil.example/{z}", Policy.narrow!(tiles, hosts: ["evil.example"])) ==
              :host
 
-    assert Policy.narrow(tiles, hosts: ["a.tile.example", "*.x.tile.example", "*.example"]).hosts ==
+    assert Policy.narrow!(tiles, hosts: ["a.tile.example", "*.x.tile.example", "*.example"]).hosts ==
              ["a.tile.example", "*.x.tile.example"]
 
-    assert Policy.narrow(hosts.(:any), hosts: ["a.example"]).hosts == ["a.example"]
-    assert Policy.narrow(tiles, hosts: :any).hosts == ["*.tile.example"]
-    assert Policy.narrow(tiles, []) == tiles
+    assert Policy.narrow!(hosts.(:any), hosts: ["a.example"]).hosts == ["a.example"]
+    assert Policy.narrow!(tiles, hosts: :any).hosts == ["*.tile.example"]
+    assert Policy.narrow!(tiles, []) == tiles
   end
 
   @tag verifies: "url-policy-rules"
@@ -140,32 +139,47 @@ defmodule Macaw.Layers.Url.PolicyTest do
   end
 
   @tag verifies: "url-policy-new"
-  test "new/1 allows exactly what it names, and raises on what can never be allowed" do
-    assert Policy.new([]) == %Policy{schemes: [], hosts: [], data: []}
-    assert Policy.new(hosts: ["A.Example", "a.example"]).hosts == ["a.example"]
+  test "new/1 allows exactly what it names, and answers what can never be allowed as faults" do
+    assert Policy.new([]) == {:ok, %Policy{schemes: [], hosts: [], data: []}}
+    assert {:ok, %Policy{hosts: ["a.example"]}} = Policy.new(hosts: ["A.Example", "a.example"])
 
-    raises = [
-      [scheme: ["https"]],
-      [schemes: ["javascript"]],
-      [schemes: ["ftp"]],
-      [schemes: [:https]],
-      [schemes: "https"],
-      [schemes: ["data"]],
-      [data: ["image/png"]],
-      [schemes: ["data"], data: ["text/html"]],
-      [hosts: ["https://a.example"]],
-      [hosts: ["a.example/x"]],
-      [hosts: ["*"]],
-      [hosts: [:any]],
-      [hosts: "a.example"]
+    schemes = {:enum, ["https", "http", "data"]}
+    types = {:enum, ["image/png", "image/jpeg", "image/webp"]}
+    host = {:type, :host}
+
+    refusals = [
+      {[scheme: ["https"]], [{[:scheme], :unknown_key}]},
+      {[schemes: ["javascript"]], [{[:schemes, 0], schemes}]},
+      {[schemes: ["https", "ftp"]], [{[:schemes, 1], schemes}]},
+      {[schemes: [:https]], [{[:schemes, 0], schemes}]},
+      {[schemes: "https"], [{[:schemes], {:type, :list}}]},
+      {[schemes: ["data"]], [{[:schemes], :needs_data_types}]},
+      {[data: ["image/png"]], [{[:data], :needs_data_scheme}]},
+      {[schemes: ["data"], data: ["text/html"]], [{[:data, 0], types}]},
+      {[schemes: ["https"], data: ["image/svg+xml"]],
+       [{[:data], :needs_data_scheme}, {[:data, 0], types}]},
+      {[hosts: ["https://a.example"]], [{[:hosts, 0], host}]},
+      {[hosts: ["a.example", "a.example/x"]], [{[:hosts, 1], host}]},
+      {[hosts: ["*"]], [{[:hosts, 0], host}]},
+      {[hosts: [:any]], [{[:hosts, 0], host}]},
+      {[hosts: "a.example"], [{[:hosts], {:type, {:one_of, [{:enum, [:any]}, :list]}}}]},
+      {["https"], [{[], {:type, :keyword}}]},
+      {%{schemes: ["https"]}, [{[], {:type, :keyword}}]}
     ]
 
-    for opts <- raises do
-      assert_raise ArgumentError, fn -> Policy.new(opts) end
+    for {opts, faults} <- refusals do
+      assert Policy.new(opts) == {:error, faults}, inspect(opts)
+      assert_raise ArgumentError, ~r/the URL policy can't be built/, fn -> Policy.new!(opts) end
+
+      for {path, reason} <- faults,
+          do: refute(Macaw.Layers.Fault.format({path, reason}) =~ "{:", inspect(reason))
     end
 
-    assert_raise ArgumentError, ~r/keys are/, fn ->
-      Policy.narrow(@https, schemes: ["https"], http: true)
+    assert Policy.narrow(@https, schemes: ["https"], http: true) ==
+             {:error, [{[:http], :unknown_key}]}
+
+    assert_raise ArgumentError, ~r/can't be narrowed/, fn ->
+      Policy.narrow!(@https, schemes: ["https"], http: true)
     end
   end
 
