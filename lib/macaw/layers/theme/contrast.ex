@@ -115,6 +115,8 @@ defmodule Macaw.Layers.Theme.Contrast do
 
   @doc false
   @spec check_color(term(), :roles | :open) :: :ok | {:error, {:literal_color, term()}}
+  def check_color({:ok, value}, profile), do: check_color(value, profile)
+
   def check_color(value, profile) when profile in [:roles, :open] do
     cond do
       is_binary(value) -> raise ArgumentError, "check_color: #{Typed.text_hint(value)}"
@@ -136,6 +138,8 @@ defmodule Macaw.Layers.Theme.Contrast do
   @doc false
   @spec data_color(Theme.t(), term()) ::
           {:ok, Color.t()} | {:error, {:contrast, float()} | :unreadable}
+  def data_color(theme, {:ok, value}), do: data_color(theme, value)
+
   def data_color(%Theme{} = theme, value) do
     background = literal(theme.background) || @white
 
@@ -156,7 +160,7 @@ defmodule Macaw.Layers.Theme.Contrast do
   # every name and ramp the theme resolves. Text is no color, and so resolves to none.
   defp resolved(theme, value) do
     if Color.value?(value) and resolves?(theme, value),
-      do: Color.resolve(value, theme, :literal)
+      do: Typed.resolve(value, theme, :literal)
   end
 
   defp resolves?(theme, value) do

@@ -505,6 +505,15 @@ defmodule Macaw.Layers.Theme do
   @spec new(keyword() | map()) :: t()
   def new(fields), do: merge(%{default() | dark: nil}, fields)
 
+  # A color builder's answer, `{:ok, value}`, stands for its value wherever a field holds a
+  # color, so a theme written in code pipes its colors (`Macaw.Layers.Color.color/1`).
+  defp built({:ok, value} = answer), do: if(Color.value?(value), do: value, else: answer)
+  defp built(%_{} = struct), do: struct
+  defp built(%{} = map), do: Map.new(map, fn {k, v} -> {k, built(v)} end)
+  defp built(list) when is_list(list), do: Enum.map(list, &built/1)
+  defp built({k, v}), do: {k, built(v)}
+  defp built(other), do: other
+
   @doc """
   The theme with the given fields replaced, `ramps`, `colors`, `styles` and `defaults` merged
   key by key over its own; the checks of `new/1` apply.
@@ -525,7 +534,7 @@ defmodule Macaw.Layers.Theme do
   """
   @spec merge(t(), keyword() | map()) :: t()
   def merge(%__MODULE__{} = theme, fields) do
-    theme = build(theme, fields)
+    theme = build(theme, built(fields))
 
     if theme.series == [], do: raise(ArgumentError, "series: a theme needs at least one color")
 

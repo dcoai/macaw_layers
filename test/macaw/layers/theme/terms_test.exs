@@ -140,8 +140,10 @@ defmodule Macaw.Layers.Theme.TermsTest do
         assert Color.value?(tree), inspect(tree)
 
         for theme <- [Theme.default(), Theme.dark()] do
-          assert Color.literal?(Color.resolve(tree, theme, :literal)), inspect(tree)
-          assert is_binary(Color.resolve(tree, theme, :css))
+          assert {:ok, literal} = Color.resolve(tree, theme, :literal), inspect(tree)
+          assert Color.literal?(literal), inspect(tree)
+          assert {:ok, css} = Color.resolve(tree, theme, :css)
+          assert is_binary(css)
         end
       end
     end

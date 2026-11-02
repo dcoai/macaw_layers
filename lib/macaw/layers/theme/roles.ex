@@ -78,7 +78,7 @@ defmodule Macaw.Layers.Theme.Roles do
 
   # The color as it is seen: laid over the background when translucent.
   defp over(color, theme, background) do
-    %Color{r: r, g: g, b: b, opacity: a} = Color.resolve(color, theme, :literal)
+    %Color{r: r, g: g, b: b, opacity: a} = Typed.resolve(color, theme, :literal)
     mix = fn x, y -> x * a + y * (1 - a) end
     Color.rgb(mix.(r, background.r), mix.(g, background.g), mix.(b, background.b))
   end
@@ -90,7 +90,7 @@ defmodule Macaw.Layers.Theme.Roles do
       for {role, entry} <- roles,
           color = color(entry, :fill) || color(entry, :stroke),
           computable?(color),
-          do: {role, color, Color.to_oklab(Color.resolve(color, theme, :literal))}
+          do: {role, color, Color.to_oklab(Typed.resolve(color, theme, :literal))}
 
     for {{a, ca, la}, i} <- Enum.with_index(painted),
         {{b, cb, lb}, j} <- Enum.with_index(painted),

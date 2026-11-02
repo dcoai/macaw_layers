@@ -85,7 +85,7 @@ defmodule Macaw.Layers.Theme.RulesTest do
       assert Theme.color_name?(theme, :lane) and Theme.color_name?(theme, "lane")
       assert "lane" in Theme.color_names(theme)
       assert Theme.resolve(theme, :lane, :css) == "var(--mw-lane, #8a8f99)"
-      assert Color.resolve(color(:lane), theme, :literal) === ~RGB"#8a8f99"
+      assert resolved(color(:lane), theme, :literal) === ~RGB"#8a8f99"
 
       refute Theme.color_name?(Theme.default(), :lane)
 
@@ -204,7 +204,12 @@ defmodule Macaw.Layers.Theme.RulesTest do
             blend([color(:red), intensity(~RGB"#00ff00", 0.5)]),
             {:contrast, ~RGB"#000000"}
           ],
-          do: assert(Theme.check_color(value, :roles) == {:error, {:literal_color, value}})
+          # A builder's answer is checked as its value, and refused naming the value.
+          do:
+            assert(
+              Theme.check_color(value, :roles) ==
+                {:error, {:literal_color, with({:ok, v} <- value, do: v)}}
+            )
 
       for value <- [
             ~RGB"#ff0000",
@@ -305,9 +310,9 @@ defmodule Macaw.Layers.Theme.RulesTest do
 
     @tag verifies: "color-typed-transforms"
     test "contrast with no color is the ink over what is under, resolved against the theme's background" do
-      assert Color.contrast() == {:contrast, :under}
-      assert Color.resolve(Color.contrast(), Theme.default(), :css) == "#333333"
-      assert Color.resolve(Color.contrast(), Theme.dark(), :literal) === ~RGB"#e6e6e6"
+      assert Color.contrast() == {:ok, {:contrast, :under}}
+      assert resolved(Color.contrast(), Theme.default(), :css) == "#333333"
+      assert resolved(Color.contrast(), Theme.dark(), :literal) === ~RGB"#e6e6e6"
     end
   end
 
@@ -402,5 +407,11 @@ defmodule Macaw.Layers.Theme.RulesTest do
       assert Document.from_map(Fragment.stack(Document, lower, upper)) == {:ok, expected}
       assert Fragment.kind(Document, Document.fragment(expected)) == :theme
     end
+  end
+
+  # A color resolved against a theme, the value of `Color.resolve/3`'s `{:ok, resolved}`.
+  defp resolved(value, theme, mode) do
+    {:ok, resolved} = Macaw.Layers.Color.resolve(value, theme, mode)
+    resolved
   end
 end

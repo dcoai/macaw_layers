@@ -72,6 +72,15 @@ defmodule Macaw.Layers.Color.Typed do
   def names(_other), do: []
 
   @doc false
+  # The ramps a color value reads, operands included, in order.
+  @spec ramps(term()) :: [atom() | String.t()]
+  def ramps({:ramp, name, _t}), do: [name]
+  def ramps({op, c, _t}) when op in @ops, do: ramps(c)
+  def ramps({:blend, list}) when is_list(list), do: Enum.flat_map(list, &ramps/1)
+  def ramps({:contrast, c}), do: ramps(c)
+  def ramps(_other), do: []
+
+  @doc false
   # A color value as a fault's message names it: a literal by its CSS text (spec/04 §1.6),
   # quoted, inside whatever transform holds it; any other term as `inspect/1` writes it.
   @spec describe(term()) :: String.t()
@@ -111,14 +120,11 @@ defmodule Macaw.Layers.Color.Typed do
   # A color value against a theme, in `mode` (spec/04 §1.4, §3.2): `:literal` a literal
   # color, `:css` its CSS text. A bare atom is still read as the slot it named, for the
   # callers that hold one: a scale's range, a component.
+  # It takes a value `Macaw.Layers.Color.resolve/3` has checked, or one a checked theme
+  # holds: a term that is no color value has no clause.
   @spec resolve(term(), Theme.t(), Theme.mode()) :: Color.t() | String.t()
-  def resolve(%Color{} = literal, _theme, mode) do
-    cond do
-      not Color.literal?(literal) -> invalid!(literal)
-      mode == :css -> Color.to_css(literal)
-      true -> literal
-    end
-  end
+  def resolve(%Color{} = literal, _theme, :css), do: Color.to_css(literal)
+  def resolve(%Color{} = literal, _theme, _mode), do: literal
 
   def resolve({:color, name}, theme, mode), do: Theme.resolve(theme, name, mode)
   def resolve({:series, _} = slot, theme, mode), do: Theme.resolve(theme, slot, mode)
@@ -128,18 +134,11 @@ defmodule Macaw.Layers.Color.Typed do
   def resolve({:contrast, :under}, theme, mode), do: theme |> Theme.ink(nil) |> written(mode)
   def resolve({:contrast, c}, theme, mode), do: c |> ink(theme) |> written(mode)
 
-  def resolve(value, theme, mode) when is_tuple(value) do
-    cond do
-      not transform?(value) -> invalid!(value)
-      mode == :css -> css(value, theme)
-      true -> value |> compute(theme) |> literal()
-    end
-  end
+  def resolve(value, theme, :css) when is_tuple(value), do: css(value, theme)
+  def resolve(value, theme, _mode) when is_tuple(value), do: value |> compute(theme) |> literal()
 
   def resolve(slot, theme, mode) when is_atom(slot) and slot not in @not_names,
     do: Theme.resolve(theme, slot, mode)
-
-  def resolve(value, _theme, _mode), do: invalid!(value)
 
   # The ink is a literal in both modes (visualize D-123): in `:css`, its text.
   defp written(literal, :css), do: Color.to_css(literal)
@@ -183,7 +182,7 @@ defmodule Macaw.Layers.Color.Typed do
   def compute({:blend, list}, theme), do: blend(list, theme)
   def compute({:contrast, :under}, theme), do: theme |> Theme.ink(nil) |> oklab()
   def compute({:contrast, c}, theme), do: c |> ink(theme) |> oklab()
-  def compute(value, theme), do: value |> resolve(theme, :literal) |> literal!() |> oklab()
+  def compute(value, theme), do: value |> resolve(theme, :literal) |> oklab()
 
   defp polar(c, theme, fun) do
     {lab, alpha} = compute(c, theme)
@@ -248,18 +247,6 @@ defmodule Macaw.Layers.Color.Typed do
 
   defp oklab(%Color{r: r, g: g, b: b, opacity: alpha}),
     do: {Ok.from_srgb({r / 255, g / 255, b / 255}), alpha * 1.0}
-
-  # What a name resolves to in a theme built by hand, the escape hatch, may be no color.
-  defp literal!(literal) do
-    if Color.literal?(literal),
-      do: literal,
-      else:
-        raise(
-          ArgumentError,
-          "a color transform's operand must resolve to a color, a literal " <>
-            "%Macaw.Layers.Color{}, got #{inspect(literal)}"
-        )
-  end
 
   @doc false
   # An OKLab color and alpha as the literal a canvas takes, gamut-mapped and quantized to
@@ -355,11 +342,5 @@ defmodule Macaw.Layers.Color.Typed do
     if rounded == trunc(rounded),
       do: Integer.to_string(trunc(rounded)),
       else: :erlang.float_to_binary(rounded, [:compact, decimals: 4])
-  end
-
-  defp invalid!(value) do
-    raise ArgumentError,
-          "not a color value: #{inspect(value)}; a color is color(name), ramp(name, t), " <>
-            "{:series, i}, a literal %Macaw.Layers.Color{} or a transform of them (spec/04 §1.3)"
   end
 end

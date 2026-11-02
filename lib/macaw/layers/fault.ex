@@ -129,6 +129,24 @@ defmodule Macaw.Layers.Fault do
   defp kernel_words(:needs_data_types),
     do: {:ok, "allows \"data\" only with the types it allows, as data: [...]"}
 
+  defp kernel_words(:style_atom),
+    do: {:ok, "is a bare atom, a style and not a color; write color(name) for a color"}
+
+  defp kernel_words(:color_text),
+    do:
+      {:ok,
+       "is text, and a string is never a color: read it with Macaw.Layers.Color.parse/1, " <>
+         "or write ~RGB\"...\""}
+
+  defp kernel_words({:unknown_color, name}),
+    do: {:ok, "names #{inspect(name)}, which is not a color of this theme's table"}
+
+  defp kernel_words({:unknown_ramp, name}),
+    do: {:ok, "reads the ramp #{inspect(name)}, which is not one of the theme's ramps"}
+
+  defp kernel_words({:unresolved_color, name}),
+    do: {:ok, "names #{inspect(name)}, which this theme doesn't resolve to a literal color"}
+
   defp kernel_words({:json, message}), do: {:ok, "JSON does not parse: #{message}"}
 
   defp kernel_words({:unknown_tag, tag}),
@@ -186,6 +204,17 @@ defmodule Macaw.Layers.Fault do
   defp type_words(:map), do: {:ok, "a map"}
   defp type_words(:list), do: {:ok, "a list"}
   defp type_words(:keyword), do: {:ok, "a keyword list"}
+
+  defp type_words(:color_value),
+    do:
+      {:ok,
+       "a color value: color(name), ramp(name, t), {:series, i}, a literal " <>
+         "%Macaw.Layers.Color{} or a transform of them"}
+
+  defp type_words(:colors), do: {:ok, "a non-empty list of color values"}
+  defp type_words(:color_name), do: {:ok, "a color's name: an atom or a non-empty string"}
+  defp type_words(:unit), do: {:ok, "a number in 0..1"}
+  defp type_words(:step), do: {:ok, "a step in 0..1000"}
   defp type_words(:host), do: {:ok, "a host, or \"*.domain\" for any host under the domain"}
 
   defp type_words(:term),

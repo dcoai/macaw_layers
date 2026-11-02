@@ -48,7 +48,7 @@ defmodule Macaw.Layers.Theme.NamesTest do
       refute Map.has_key?(theme.colors, :info)
       assert Theme.resolve(theme, :info, :literal) === @blue
       assert Theme.resolve(theme, "info", :css) == "var(--mw-info, #2f5d8a)"
-      assert Color.resolve(Color.color(:info), theme, :literal) === @blue
+      assert resolved(Color.color(:info), theme, :literal) === @blue
       assert Theme.style(theme, :info).fill.color == {:color, "info"}
     end
 
@@ -432,5 +432,11 @@ defmodule Macaw.Layers.Theme.NamesTest do
 
       assert Atoms.made([word, key, name]) == []
     end
+  end
+
+  # A color resolved against a theme, the value of `Color.resolve/3`'s `{:ok, resolved}`.
+  defp resolved(value, theme, mode) do
+    {:ok, resolved} = Macaw.Layers.Color.resolve(value, theme, mode)
+    resolved
   end
 end

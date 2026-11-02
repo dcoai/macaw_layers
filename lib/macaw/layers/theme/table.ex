@@ -53,7 +53,7 @@ defmodule Macaw.Layers.Theme.Table do
       {:ramp, ramp, t} -> Theme.ramp(theme, ramp, t)
       {:color, other} -> literal(theme, Names.name(other), [name | seen])
       %{500 => %Color{} = base} -> base
-      value -> Color.resolve(value, theme, :literal)
+      value -> Typed.resolve(value, theme, :literal)
     end
   end
 
@@ -115,7 +115,7 @@ defmodule Macaw.Layers.Theme.Table do
   defp anchor_literal(theme, value, seen) when is_tuple(value) do
     with true <- Color.value?(value),
          literals when literals != nil <- literal_names(theme, value, seen) do
-      Color.resolve(literals, theme, :literal)
+      Typed.resolve(literals, theme, :literal)
     else
       _no -> nil
     end

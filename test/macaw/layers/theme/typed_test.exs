@@ -18,7 +18,8 @@ defmodule Macaw.Layers.Theme.TypedTest do
       lighten: 2,
       darken: 2,
       saturate: 2,
-      contrast: 1
+      contrast: 1,
+      shade: 2
     ]
 
   alias Macaw.Layers.{Color, Theme}
@@ -117,45 +118,64 @@ defmodule Macaw.Layers.Theme.TypedTest do
     assert abs(a - alpha) <= 1 / 255 + 1.0e-9, "#{css}: alpha #{a}, expected #{alpha}"
   end
 
-  defp literal(value), do: Color.resolve(value, Theme.default(), :literal)
+  defp literal(value) do
+    {:ok, literal} = Color.resolve(value, Theme.default(), :literal)
+    literal
+  end
 
   # -- the values ------------------------------------------------------------------------
 
   describe "the helpers build data" do
     @tag verifies: "color-typed-transforms"
     test "every helper takes the color first and pipes" do
-      assert color(:blue) |> intensity(0.65) == {:intensity, {:color, "blue"}, 0.65}
-      assert ramp(:status, 1) == {:ramp, "status", 1}
+      assert color(:blue) |> intensity(0.65) == {:ok, {:intensity, {:color, "blue"}, 0.65}}
+      assert ramp(:status, 1) == {:ok, {:ramp, "status", 1}}
 
       assert [color(:blue) |> intensity(0.65), color(:red)] |> blend() |> alpha(0.5) ==
-               {:alpha, {:blend, [{:intensity, {:color, "blue"}, 0.65}, {:color, "red"}]}, 0.5}
+               {:ok,
+                {:alpha, {:blend, [{:intensity, {:color, "blue"}, 0.65}, {:color, "red"}]}, 0.5}}
 
       assert ~RGB"#ff0000" |> lighten(0.1) |> darken(0.2) |> saturate(0.3) |> contrast() ==
-               {:contrast, {:saturate, {:darken, {:lighten, ~RGB"#ff0000", 0.1}, 0.2}, 0.3}}
+               {:ok,
+                {:contrast, {:saturate, {:darken, {:lighten, ~RGB"#ff0000", 0.1}, 0.2}, 0.3}}}
     end
 
     @tag verifies: "color-typed-transforms"
-    test "a bare atom is refused as an operand, with the spelling to use" do
-      assert_raise ArgumentError,
-                   ~r/a bare atom is a style, not a color; write color\(:red\)/,
-                   fn ->
-                     intensity(:red, 0.5)
-                   end
-
-      assert_raise ArgumentError, ~r/write color\(:bad\)/, fn -> blend([color(:red), :bad]) end
-      assert_raise ArgumentError, ~r/write color\(:text\)/, fn -> contrast(:text) end
+    test "a bare atom is refused as an operand, with the spelling to use, as a value" do
+      assert intensity(:red, 0.5) == {:error, [{[:color], :style_atom}]}
+      assert blend([color(:red), :bad]) == {:error, [{[1], :style_atom}]}
+      assert contrast(:text) == {:error, [{[:color], :style_atom}]}
+      assert Macaw.Layers.Fault.format({[:color], :style_atom}) =~ "write color(name)"
     end
 
     @tag verifies: "color-typed-transforms"
-    test "every number is in 0..1, and a name is an atom or a string" do
+    test "every number is in 0..1, and a name is an atom or a string, each a fault at its argument" do
       for bad <- [-0.1, 1.5, :half, nil] do
-        assert_raise ArgumentError, ~r/a number in 0\.\.1/, fn -> alpha(color(:red), bad) end
+        assert alpha(color(:red), bad) == {:error, [{[:t], {:type, :unit}}]}
       end
 
-      assert_raise ArgumentError, ~r/a color name is an atom/, fn -> color(nil) end
-      assert_raise ArgumentError, ~r/a color name is an atom/, fn -> color(3) end
-      assert_raise ArgumentError, ~r/a number in 0\.\.1/, fn -> ramp(:thermal, 2) end
-      assert_raise ArgumentError, ~r/non-empty list/, fn -> blend([]) end
+      assert color(nil) == {:error, [{[:name], {:type, :color_name}}]}
+      assert color(3) == {:error, [{[:name], {:type, :color_name}}]}
+      assert ramp(:thermal, 2) == {:error, [{[:t], {:type, :unit}}]}
+      assert ramp("", 2) == {:error, [{[:name], {:type, :color_name}}, {[:t], {:type, :unit}}]}
+      assert blend([]) == {:error, [{[], {:type, :colors}}]}
+      assert shade(color(:red), 1001) == {:error, [{[:n], {:type, :step}}]}
+
+      # An operand's faults come back under its argument's path, through every pipe.
+      assert color(3) |> alpha(2) ==
+               {:error, [{[:color, :name], {:type, :color_name}}, {[:t], {:type, :unit}}]}
+
+      assert [color(:red), color(3) |> lighten(0.1)] |> blend() |> contrast() ==
+               {:error, [{[:color, 1, :color, :name], {:type, :color_name}}]}
+
+      for reason <- [
+            {:type, :unit},
+            {:type, :color_name},
+            {:type, :colors},
+            {:type, :step},
+            {:type, :color_value}
+          ],
+          do: refute(Macaw.Layers.Fault.format({[:t], reason}) =~ "{:type")
     end
 
     @tag verifies: "color-typed-transforms"
@@ -169,7 +189,8 @@ defmodule Macaw.Layers.Theme.TypedTest do
 
     @tag verifies: "color-typed-transforms"
     test "value?/1 reads every operand" do
-      assert Color.value?(blend([intensity(~RGB"#000", 0.2), ramp(:thermal, 0.5)]))
+      {:ok, blended} = blend([intensity(~RGB"#000", 0.2), ramp(:thermal, 0.5)])
+      assert Color.value?(blended)
       assert Color.value?({:series, 3})
       refute Color.value?({:alpha, :red, 0.5})
       refute Color.value?({:blend, []})
@@ -184,11 +205,7 @@ defmodule Macaw.Layers.Theme.TypedTest do
         refute Color.value?({:alpha, text, 0.5})
         refute Color.value?({:blend, [color(:red), text]})
 
-        assert_raise ArgumentError,
-                     ~r/is text, and a string is never a color.*parse!\/1.*~RGB/,
-                     fn ->
-                       alpha(text, 0.5)
-                     end
+        assert alpha(text, 0.5) == {:error, [{[:color], :color_text}]}
       end
 
       # A literal is the canonical struct: one written by hand with integer fields is not.
@@ -380,7 +397,7 @@ defmodule Macaw.Layers.Theme.TypedTest do
 
     @tag verifies: "color-typed-transforms"
     test "it is a literal in both modes" do
-      assert Color.resolve(contrast(~RGB"#000000"), Theme.default(), :css) == "#ffffff"
+      assert Color.resolve(contrast(~RGB"#000000"), Theme.default(), :css) == {:ok, "#ffffff"}
     end
   end
 
@@ -390,7 +407,7 @@ defmodule Macaw.Layers.Theme.TypedTest do
       for theme <- [Theme.default(), Theme.dark()],
           slot <- Theme.color_slots(theme),
           mode <- [:css, :literal] do
-        assert Color.resolve(color(slot), theme, mode) == Theme.resolve(theme, slot, mode)
+        assert Color.resolve(color(slot), theme, mode) == {:ok, Theme.resolve(theme, slot, mode)}
       end
     end
 
@@ -399,35 +416,37 @@ defmodule Macaw.Layers.Theme.TypedTest do
       theme = Theme.default()
 
       assert Color.resolve({:series, 12}, theme, :css) ==
-               Theme.resolve(theme, {:series, 12}, :css)
+               {:ok, Theme.resolve(theme, {:series, 12}, :css)}
 
-      assert Color.resolve(ramp(:status, 1), theme, :css) == "var(--mw-bad, #c23238)"
-      assert Color.resolve(~RGB"#3b6fa8", theme, :literal) === ~RGB"#3b6fa8"
-      assert Color.resolve(~RGB"#3b6fa880", theme, :css) == "#3b6fa880"
+      assert Color.resolve(ramp(:status, 1), theme, :css) == {:ok, "var(--mw-bad, #c23238)"}
+      assert {:ok, same} = Color.resolve(~RGB"#3b6fa8", theme, :literal)
+      assert same === ~RGB"#3b6fa8"
+      assert Color.resolve(~RGB"#3b6fa880", theme, :css) == {:ok, "#3b6fa880"}
 
       assert Color.resolve(Color.rgb(59.5, 111, 168), theme, :css) ==
-               "rgb(59.5 111.0 168.0 / 1.0)"
+               {:ok, "rgb(59.5 111.0 168.0 / 1.0)"}
 
-      # Text is no color value, in either mode.
+      # Text is no color value, in either mode, and neither is a mode that isn't one.
       for mode <- [:css, :literal] do
-        assert_raise ArgumentError, ~r/not a color value/, fn ->
-          Color.resolve("currentColor", theme, mode)
-        end
+        assert Color.resolve("currentColor", theme, mode) == {:error, [{[], :color_text}]}
+
+        assert Color.resolve({:alpha, 3, 0.5}, theme, mode) ==
+                 {:error, [{[], {:type, :color_value}}]}
       end
+
+      assert Color.resolve(~RGB"#3b6fa8", theme, :svg) ==
+               {:error, [{[:mode], {:enum, [:literal, :css]}}]}
     end
 
     @tag verifies: "color-typed-transforms"
-    test "an operand that is no color a transform can compute raises" do
-      assert_raise ArgumentError, ~r/"currentColor" is text, and a string is never a color/, fn ->
-        alpha("currentColor", 0.5)
-      end
+    test "an operand that is no color a transform can compute is a fault, never a raise" do
+      assert alpha("currentColor", 0.5) == {:error, [{[:color], :color_text}]}
 
       # A theme written by hand, the escape hatch, may hold text where a color belongs.
       odd = %{Theme.default() | text: "currentColor"}
 
-      assert_raise ArgumentError, ~r/must resolve to a color/, fn ->
-        Color.resolve(alpha(color(:text), 0.5), odd, :literal)
-      end
+      assert Color.resolve(alpha(color(:text), 0.5), odd, :literal) ==
+               {:error, [{[], {:unresolved_color, "text"}}]}
     end
   end
 

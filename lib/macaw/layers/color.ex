@@ -414,16 +414,17 @@ defmodule Macaw.Layers.Color do
   On a `%Macaw.Layers.Color{}`, a saturated copy: HSL saturation multiplied by `amount`
   (default `1.2`).
 
-  On any other color value (spec/04 §1.3), the transform `{:saturate, c, t}`: chroma moved
+  On any other color value (spec/04 §1.3), or a builder's answer, the transform
+  `{:saturate, c, t}` as the builders answer it, `{:ok, value}` or its faults: chroma moved
   toward full in OKLCH by `t` in `0..1`, resolved against the theme. A literal keeps the
   first meaning, so the transform of a literal is written as its tuple,
   `{:saturate, literal, t}`.
 
       iex> Macaw.Layers.Color.color(:red) |> Macaw.Layers.Color.saturate(0.2)
-      {:saturate, {:color, "red"}, 0.2}
+      {:ok, {:saturate, {:color, "red"}, 0.2}}
   """
   @spec saturate(t(), number()) :: t()
-  @spec saturate(value(), number()) :: value()
+  @spec saturate(value() | built(), number()) :: built()
   def saturate(color, amount \\ 1.2)
 
   def saturate(%__MODULE__{} = color, amount) do
@@ -630,42 +631,50 @@ defmodule Macaw.Layers.Color do
           | {:blend, [value(), ...]}
           | {:contrast, value() | :under}
 
+  @typedoc """
+  What a builder answers: `{:ok, value}`, or every fault of its arguments, each at the
+  argument's path (`[:name]`, `[:color]`, `[:t]`, `[:n]`, a blend's `[i]`).
+  """
+  @type built :: {:ok, value()} | {:error, [Macaw.Layers.Fault.t(), ...]}
+
   @doc """
-  The color `name` of the theme's color table (spec/04 §1.3, §2.2). A name is a string, as
-  every name of a theme is (§2.1): one given as an atom is read as its string, so the value
-  is the one a theme holds and its JSON form reads back.
+  The color `name` of the theme's color table (spec/04 §1.3, §2.2): `{:ok, value}`, or
+  `{:type, :color_name}` at `[:name]`. A name is a string, as every name of a theme is
+  (§2.1): one given as an atom is read as its string, so the value is the one a theme
+  holds and its JSON form reads back.
+
+  The builders (`color/1`, `ramp/2`, the transforms, `blend/1`, `contrast/1`) answer
+  values, never raise, and take a builder's answer as an operand, so they pipe: an
+  operand's faults come back under its argument's path.
 
       iex> Macaw.Layers.Color.color(:red)
-      {:color, "red"}
+      {:ok, {:color, "red"}}
+      iex> Macaw.Layers.Color.color(:red) |> Macaw.Layers.Color.alpha(2)
+      {:error, [{[:t], {:type, :unit}}]}
 
   """
-  @spec color(atom() | String.t()) :: value()
+  @spec color(atom() | String.t()) :: built()
   def color(name) do
     if Typed.name?(name),
-      do: {:color, Kernel.to_string(name)},
-      else: raise(ArgumentError, "a color name is an atom or a string, got: #{inspect(name)}")
+      do: {:ok, {:color, Kernel.to_string(name)}},
+      else: {:error, [{[:name], {:type, :color_name}}]}
   end
 
   @doc """
   The color at `t` in `0..1` along the theme's ramp `name` (spec/04 §2.3), the name a
-  string as `color/1`'s is.
+  string as `color/1`'s is: `{:ok, value}`, or its faults at `[:name]` and `[:t]`.
 
       iex> Macaw.Layers.Color.ramp(:thermal, 0.7)
-      {:ramp, "thermal", 0.7}
+      {:ok, {:ramp, "thermal", 0.7}}
 
   """
-  @spec ramp(atom() | String.t(), number()) :: value()
+  @spec ramp(atom() | String.t(), number()) :: built()
   def ramp(name, t) do
-    cond do
-      not Typed.name?(name) ->
-        raise ArgumentError, "a ramp name is an atom or a string, got: #{inspect(name)}"
+    faults =
+      if(Typed.name?(name), do: [], else: [{[:name], {:type, :color_name}}]) ++
+        if(Typed.unit?(t), do: [], else: [{[:t], {:type, :unit}}])
 
-      not Typed.unit?(t) ->
-        raise ArgumentError, "ramp #{inspect(name)}: #{unit(t)}"
-
-      true ->
-        {:ramp, Kernel.to_string(name), t}
-    end
+    if faults == [], do: {:ok, {:ramp, Kernel.to_string(name), t}}, else: {:error, faults}
   end
 
   @doc """
@@ -673,10 +682,10 @@ defmodule Macaw.Layers.Color do
   it is `c` at `t` of its alpha; in `blend/1` it is the color's weight (spec/04 §1.3).
 
       iex> Macaw.Layers.Color.color(:blue) |> Macaw.Layers.Color.intensity(0.65)
-      {:intensity, {:color, "blue"}, 0.65}
+      {:ok, {:intensity, {:color, "blue"}, 0.65}}
 
   """
-  @spec intensity(value(), number()) :: value()
+  @spec intensity(value() | built(), number()) :: built()
   def intensity(c, t), do: transform(:intensity, c, t)
 
   @doc """
@@ -686,49 +695,56 @@ defmodule Macaw.Layers.Color do
 
       iex> import Macaw.Layers.Color, only: [color: 1, intensity: 2, blend: 1, alpha: 2]
       iex> [color(:blue) |> intensity(0.65), color(:red) |> intensity(0.3)] |> blend() |> alpha(0.65)
-      {:alpha, {:blend, [{:intensity, {:color, "blue"}, 0.65}, {:intensity, {:color, "red"}, 0.3}]}, 0.65}
+      {:ok, {:alpha, {:blend, [{:intensity, {:color, "blue"}, 0.65}, {:intensity, {:color, "red"}, 0.3}]}, 0.65}}
 
+  Each color's faults are at its index; a list that is empty or no list is
+  `{:type, :colors}` at `[]`.
   """
-  @spec blend([value(), ...]) :: value()
+  @spec blend([value() | built(), ...]) :: built()
   def blend([_ | _] = colors) do
-    case Enum.reject(colors, &Typed.value?/1) do
-      [] -> {:blend, colors}
-      [bad | _] -> raise ArgumentError, operand(:blend, bad)
-    end
+    {values, faults} =
+      colors
+      |> Enum.with_index()
+      |> Enum.map_reduce([], fn {c, i}, faults ->
+        case operand(c, [i]) do
+          {:ok, v} -> {v, faults}
+          {:error, own} -> {nil, faults ++ own}
+        end
+      end)
+
+    if faults == [], do: {:ok, {:blend, values}}, else: {:error, faults}
   end
 
-  def blend(other) do
-    raise ArgumentError, "blend takes a non-empty list of colors, got: #{inspect(other)}"
-  end
+  def blend(_other), do: {:error, [{[], {:type, :colors}}]}
 
   @doc """
   The color `c` at opacity `a` in `0..1`, whatever its opacity was (spec/04 §1.3).
 
       iex> Macaw.Layers.Color.color(:red) |> Macaw.Layers.Color.alpha(0.5)
-      {:alpha, {:color, "red"}, 0.5}
+      {:ok, {:alpha, {:color, "red"}, 0.5}}
 
   """
-  @spec alpha(value(), number()) :: value()
+  @spec alpha(value() | built(), number()) :: built()
   def alpha(c, a), do: transform(:alpha, c, a)
 
   @doc """
   The color `c` moved toward white by `t` in `0..1`, in OKLCH lightness (spec/04 §1.3).
 
       iex> Macaw.Layers.Color.color(:red) |> Macaw.Layers.Color.lighten(0.3)
-      {:lighten, {:color, "red"}, 0.3}
+      {:ok, {:lighten, {:color, "red"}, 0.3}}
 
   """
-  @spec lighten(value(), number()) :: value()
+  @spec lighten(value() | built(), number()) :: built()
   def lighten(c, t), do: transform(:lighten, c, t)
 
   @doc """
   The color `c` moved toward black by `t` in `0..1`, in OKLCH lightness (spec/04 §1.3).
 
       iex> Macaw.Layers.Color.color(:red) |> Macaw.Layers.Color.darken(0.3)
-      {:darken, {:color, "red"}, 0.3}
+      {:ok, {:darken, {:color, "red"}, 0.3}}
 
   """
-  @spec darken(value(), number()) :: value()
+  @spec darken(value() | built(), number()) :: built()
   def darken(c, t), do: transform(:darken, c, t)
 
   @doc """
@@ -736,23 +752,23 @@ defmodule Macaw.Layers.Color do
   inks against its element's fill, any other text against the theme's background.
 
       iex> Macaw.Layers.Color.contrast()
-      {:contrast, :under}
+      {:ok, {:contrast, :under}}
 
   """
-  @spec contrast() :: value()
-  def contrast, do: {:contrast, :under}
+  @spec contrast() :: built()
+  def contrast, do: {:ok, {:contrast, :under}}
 
   @doc """
   The readable ink over `c`: the theme's text or background, else black or white,
   whichever contrasts more (spec/04 §1.4, §3.2).
 
       iex> Macaw.Layers.Color.color(:bad) |> Macaw.Layers.Color.contrast()
-      {:contrast, {:color, "bad"}}
+      {:ok, {:contrast, {:color, "bad"}}}
 
   """
-  @spec contrast(value()) :: value()
+  @spec contrast(value() | built()) :: built()
   def contrast(c) do
-    if Typed.value?(c), do: {:contrast, c}, else: raise(ArgumentError, operand(:contrast, c))
+    with {:ok, c} <- operand(c, [:color]), do: {:ok, {:contrast, c}}
   end
 
   @doc """
@@ -761,20 +777,18 @@ defmodule Macaw.Layers.Color do
   eases the chroma toward the ends. A step the theme pins of a name is the pinned color.
 
       iex> Macaw.Layers.Color.color(:red) |> Macaw.Layers.Color.shade(100)
-      {:shade, {:color, "red"}, 100}
+      {:ok, {:shade, {:color, "red"}, 100}}
 
+  A step outside `0..1000` is `{:type, :step}` at `[:n]`.
   """
-  @spec shade(value(), number()) :: value()
+  @spec shade(value() | built(), number()) :: built()
   def shade(c, n) do
-    cond do
-      not Typed.value?(c) ->
-        raise ArgumentError, operand(:shade, c)
+    step = if is_number(n) and n >= 0 and n <= 1000, do: [], else: [{[:n], {:type, :step}}]
 
-      not (is_number(n) and n >= 0 and n <= 1000) ->
-        raise ArgumentError, "shade: a step in 0..1000, got: #{inspect(n)}"
-
-      true ->
-        {:shade, c, n}
+    case {operand(c, [:color]), step} do
+      {{:ok, c}, []} -> {:ok, {:shade, c, n}}
+      {{:ok, _c}, faults} -> {:error, faults}
+      {{:error, faults}, more} -> {:error, faults ++ more}
     end
   end
 
@@ -797,42 +811,114 @@ defmodule Macaw.Layers.Color do
   A color value resolved against a theme in `mode` (spec/04 §1.4, §3.2): a name, a series
   or a ramp position exactly as `Macaw.Layers.Theme.resolve/3` resolves the slot, a literal as
   itself, and a transform as the literal it computes to, quantized to 8 bits. `:literal`
-  answers a literal color, `:css` CSS text (`to_css/1` for a literal).
+  answers a literal color, `:css` CSS text (`to_css/1` for a literal). A bare atom is read
+  as the slot it names.
+
+  `{:ok, resolved}`, or the faults: a term that is no color value, as a builder's operand
+  is refused (`{:type, :color_value}`, `:color_text`), at `[]`; a name
+  the theme holds that doesn't resolve to a literal color (a theme built by hand),
+  `{:unresolved_color, name}`; a name that isn't of the theme's color table,
+  `{:unknown_color, name}`, and a ramp it doesn't have, `{:unknown_ramp, name}`; a mode that isn't one, `{:enum, [:literal, :css]}` at
+  `[:mode]`. A builder's answer resolves as its value, and its faults come back as they are.
 
       iex> theme = Macaw.Layers.Theme.default()
       iex> Macaw.Layers.Color.resolve(Macaw.Layers.Color.color(:axis), theme, :css)
-      "var(--mw-axis, #666666)"
+      {:ok, "var(--mw-axis, #666666)"}
       iex> red = Macaw.Layers.Color.parse!("#ff0000")
-      iex> Macaw.Layers.Color.resolve({:intensity, red, 0.5}, theme, :literal)
+      iex> {:ok, half} = Macaw.Layers.Color.resolve({:intensity, red, 0.5}, theme, :literal)
+      iex> half
       %Macaw.Layers.Color{r: 255.0, g: 0.0, b: 0.0, opacity: 128 / 255}
-      iex> Macaw.Layers.Color.resolve({:intensity, red, 0.5}, theme, :literal) |> Macaw.Layers.Color.to_css()
+      iex> Macaw.Layers.Color.to_css(half)
       "#ff000080"
+      iex> Macaw.Layers.Color.resolve("#ff0000", theme, :css)
+      {:error, [{[], :color_text}]}
 
   """
-  @spec resolve(value() | atom(), Macaw.Layers.Theme.t(), Macaw.Layers.Theme.mode()) ::
-          t() | String.t()
-  def resolve(value, theme, mode), do: Typed.resolve(value, theme, mode)
+  @spec resolve(value() | atom() | built(), Macaw.Layers.Theme.t(), Macaw.Layers.Theme.mode()) ::
+          {:ok, t() | String.t()} | {:error, [Macaw.Layers.Fault.t(), ...]}
+  def resolve({:error, faults} = answer, _theme, _mode) when is_list(faults) and faults != [] do
+    if faults?(faults), do: answer, else: {:error, [{[], {:type, :color_value}}]}
+  end
 
-  defp transform(op, c, t) do
+  def resolve({:ok, value}, theme, mode), do: resolve(value, theme, mode)
+
+  def resolve(_value, _theme, mode) when mode not in [:literal, :css],
+    do: {:error, [{[:mode], {:enum, [:literal, :css]}}]}
+
+  def resolve(slot, %Macaw.Layers.Theme{} = theme, mode)
+      when is_atom(slot) and slot not in [nil, true, false] do
+    if Macaw.Layers.Theme.color_name?(theme, slot),
+      do: {:ok, Typed.resolve(slot, theme, mode)},
+      else: {:error, [{[], {:unknown_color, Kernel.to_string(slot)}}]}
+  end
+
+  def resolve(value, %Macaw.Layers.Theme{} = theme, mode) do
+    with {:ok, value} <- operand(value, []),
+         :ok <- resolvable(value, theme),
+         do: {:ok, Typed.resolve(value, theme, mode)}
+  end
+
+  # Every name a value reads is of the theme's color table and resolves to a literal, and
+  # every ramp it reads is one of the theme's: else the first that isn't, as a fault.
+  defp resolvable(value, theme) do
+    ramps = Macaw.Layers.Theme.ramp_names()
+
+    unknown =
+      Enum.find_value(Typed.names(value), &unresolved(theme, &1)) ||
+        Enum.find_value(Typed.ramps(value), fn name ->
+          if Kernel.to_string(name) in ramps,
+            do: nil,
+            else: {:unknown_ramp, Kernel.to_string(name)}
+        end)
+
+    if unknown, do: {:error, [{[], unknown}]}, else: :ok
+  end
+
+  defp unresolved(theme, name) do
     cond do
-      not Typed.value?(c) -> raise ArgumentError, operand(op, c)
-      not Typed.unit?(t) -> raise ArgumentError, "#{op}: #{unit(t)}"
-      true -> {op, c, t}
+      not Macaw.Layers.Theme.color_name?(theme, name) ->
+        {:unknown_color, Kernel.to_string(name)}
+
+      not literal?(Typed.resolve({:color, name}, theme, :literal)) ->
+        {:unresolved_color, Kernel.to_string(name)}
+
+      true ->
+        nil
     end
   end
 
-  defp operand(op, c) when is_atom(c) and c not in [nil, true, false] do
-    "#{op}: a bare atom is a style, not a color; write color(#{inspect(c)})"
+  defp transform(op, c, t) do
+    unit = if Typed.unit?(t), do: [], else: [{[:t], {:type, :unit}}]
+
+    case {operand(c, [:color]), unit} do
+      {{:ok, c}, []} -> {:ok, {op, c, t}}
+      {{:ok, _c}, faults} -> {:error, faults}
+      {{:error, faults}, more} -> {:error, faults ++ more}
+    end
   end
 
-  defp operand(op, c) when is_binary(c), do: "#{op}: #{Typed.text_hint(c)}"
+  # A builder's faults: each `{path, reason}`, the path a list. Anything else in an
+  # `{:error, _}` is no builder's answer, and is refused as no color.
+  defp faults?(faults), do: Enum.all?(faults, &match?({path, _reason} when is_list(path), &1))
 
-  defp operand(op, c) do
-    "#{op}: not a color value: #{inspect(c)}; a color is color(name), ramp(name, t), a " <>
-      "literal %Macaw.Layers.Color{} or a transform of them"
+  # An operand: a color value, or a builder's answer, whose faults come back under `at`.
+  # A bare atom is a style and text is never a color: each says so.
+  defp operand({:ok, c}, at), do: operand(c, at)
+
+  defp operand({:error, [_ | _] = faults}, at) do
+    if faults?(faults),
+      do: {:error, for({path, reason} <- faults, do: {at ++ path, reason})},
+      else: {:error, [{at, {:type, :color_value}}]}
   end
 
-  defp unit(t), do: "a number in 0..1, got: #{inspect(t)}"
+  defp operand(c, at) do
+    cond do
+      Typed.value?(c) -> {:ok, c}
+      is_atom(c) and c not in [nil, true, false] -> {:error, [{at, :style_atom}]}
+      is_binary(c) -> {:error, [{at, :color_text}]}
+      true -> {:error, [{at, {:type, :color_value}}]}
+    end
+  end
 
   # -- helpers ----------------------------------------------------------------------------
 

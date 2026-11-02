@@ -12,29 +12,34 @@ defmodule Macaw.Layers.Theme.ColorsTest do
 
   @tag verifies: "themes-color-table-lookup"
   test "a hue resolves through the theme's table, as a slot does" do
-    assert Color.resolve(color(:red), Theme.default(), :css) == "var(--mw-red, #c23238)"
-    assert Color.resolve(color(:red), Theme.dark(), :css) == "var(--mw-red, #ff8f8a)"
-    assert Color.resolve(color(:red), Theme.dark(), :literal) === ~RGB"#ff8f8a"
+    assert resolved(color(:red), Theme.default(), :css) == "var(--mw-red, #c23238)"
+    assert resolved(color(:red), Theme.dark(), :css) == "var(--mw-red, #ff8f8a)"
+    assert resolved(color(:red), Theme.dark(), :literal) === ~RGB"#ff8f8a"
   end
 
   @tag verifies: "themes-color-table-lookup"
   test "a name the theme does not hold is the CSS named color's" do
-    assert Color.resolve(color(:steelblue), Theme.default(), :css) ==
+    assert resolved(color(:steelblue), Theme.default(), :css) ==
              "var(--mw-steelblue, #4682b4)"
 
     assert Theme.css_name(:steelblue) == "--mw-steelblue"
   end
 
   @tag verifies: "themes-color-table-lookup"
-  test "a theme changes a value and adds names; a name in no part of the table raises" do
+  test "a theme changes a value and adds names; a name in no part of the table is a fault" do
     theme = Theme.new(name: :house, colors: %{red: ~RGB"#e00000", brand: ~RGB"#123456"})
-    assert Color.resolve(color(:red), theme, :literal) === ~RGB"#e00000"
-    assert Color.resolve(color(:brand), theme, :css) == "var(--mw-brand, #123456)"
+    assert resolved(color(:red), theme, :literal) === ~RGB"#e00000"
+    assert resolved(color(:brand), theme, :css) == "var(--mw-brand, #123456)"
     assert "brand" in Theme.color_names(theme)
 
-    assert_raise ArgumentError, ~r/unknown theme slot "brand"/, fn ->
-      Color.resolve(color(:brand), Theme.default(), :css)
-    end
+    assert Color.resolve(color(:brand), Theme.default(), :css) ==
+             {:error, [{[], {:unknown_color, "brand"}}]}
+
+    assert Color.resolve(:brand, Theme.default(), :css) ==
+             {:error, [{[], {:unknown_color, "brand"}}]}
+
+    assert Color.resolve(Color.ramp(:nope, 0.5), Theme.default(), :css) ==
+             {:error, [{[], {:unknown_ramp, "nope"}}]}
   end
 
   # The membership test builds no list, and so may not drift from the list it stands for:
@@ -60,16 +65,16 @@ defmodule Macaw.Layers.Theme.ColorsTest do
 
   @tag verifies: "themes-color-table-lookup"
   test "an entry may be a color value that resolves through the same table" do
-    theme = Theme.new(colors: %{accent: color(:red), wash: {:intensity, color(:red), 0.5}})
-    assert Color.resolve(color(:accent), theme, :css) == "var(--mw-accent, #c23238)"
-    assert Color.resolve(color(:wash), theme, :literal) === ~RGB"#c2323880"
+    theme = Theme.new(colors: %{accent: color(:red), wash: color(:red) |> Color.intensity(0.5)})
+    assert resolved(color(:accent), theme, :css) == "var(--mw-accent, #c23238)"
+    assert resolved(color(:wash), theme, :literal) === ~RGB"#c2323880"
   end
 
   @tag verifies: "themes-color-table-lookup"
   test "the furniture and the series are names of the table" do
     theme = Theme.default()
-    assert Color.resolve(color(:text), theme, :css) == Theme.resolve(theme, :text, :css)
-    assert Color.resolve(color(:series_3), theme, :css) == "var(--mw-series-3, #c8373b)"
+    assert resolved(color(:text), theme, :css) == Theme.resolve(theme, :text, :css)
+    assert resolved(color(:series_3), theme, :css) == "var(--mw-series-3, #c8373b)"
   end
 
   describe "the role colors are names by use" do
@@ -113,5 +118,11 @@ defmodule Macaw.Layers.Theme.ColorsTest do
              ] ==
                ~RGB"#2266bb"
     end
+  end
+
+  # A color resolved against a theme, the value of `Color.resolve/3`'s `{:ok, resolved}`.
+  defp resolved(value, theme, mode) do
+    {:ok, resolved} = Macaw.Layers.Color.resolve(value, theme, mode)
+    resolved
   end
 end

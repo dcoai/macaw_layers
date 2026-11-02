@@ -47,7 +47,7 @@ defmodule Macaw.Layers.Theme.CssTest do
   @tag verifies: "color-css-agrees"
   test "the CSS of each transform evaluates to the literal :literal mode computes" do
     for theme <- [Theme.default(), Theme.dark()], value <- @values do
-      css = Color.resolve(value, theme, :css)
+      css = resolved(value, theme, :css)
       {r, g, b, a} = CssColor.eval(css)
 
       # Only a color inside sRGB is compared channel by channel: outside, a browser
@@ -55,7 +55,7 @@ defmodule Macaw.Layers.Theme.CssTest do
       assert Enum.all?([r, g, b], &(&1 > -0.5 and &1 < 255.5)),
              "#{css} leaves sRGB: #{inspect({r, g, b})}; choose another value"
 
-      {lr, lg, lb, la} = channels(Color.resolve(value, theme, :literal))
+      {lr, lg, lb, la} = channels(resolved(value, theme, :literal))
 
       for {got, want} <- [{lr, r}, {lg, g}, {lb, b}] do
         assert abs(got - want) <= 1, "#{inspect(value)}: #{css} is #{inspect({r, g, b})}"
@@ -69,44 +69,50 @@ defmodule Macaw.Layers.Theme.CssTest do
   test "each transform is written as color-mix or a relative color over its operands' own CSS" do
     theme = Theme.default()
 
-    assert Color.resolve(intensity(color(:red), 0.65), theme, :css) ==
+    assert resolved(intensity(color(:red), 0.65), theme, :css) ==
              "color-mix(in oklab, var(--mw-red, #c23238) 65%, transparent)"
 
-    assert Color.resolve(blend([color(:red), color(:blue), color(:green)]), theme, :css) ==
+    assert resolved(blend([color(:red), color(:blue), color(:green)]), theme, :css) ==
              "color-mix(in oklab, color-mix(in oklab, var(--mw-red, #c23238) 50%, " <>
                "var(--mw-blue, #3b6fa8) 50%) 66.6667%, var(--mw-green, #4ca34b) 33.3333%)"
 
-    assert Color.resolve(alpha(color(:red), 0.5), theme, :css) ==
+    assert resolved(alpha(color(:red), 0.5), theme, :css) ==
              "oklch(from var(--mw-red, #c23238) l c h / 0.5)"
 
-    assert Color.resolve(lighten(color(:red), 0.3), theme, :css) ==
+    assert resolved(lighten(color(:red), 0.3), theme, :css) ==
              "oklch(from var(--mw-red, #c23238) calc(l + (1 - l) * 0.3) c h / alpha)"
 
-    assert Color.resolve(darken(~RGB"#3b6fa8", 0.25), theme, :css) ==
+    assert resolved(darken(~RGB"#3b6fa8", 0.25), theme, :css) ==
              "oklch(from #3b6fa8 calc(l * 0.75) c h / alpha)"
 
-    assert Color.resolve(saturate(color(:red), 0.1), theme, :css) ==
+    assert resolved(saturate(color(:red), 0.1), theme, :css) ==
              "oklch(from var(--mw-red, #c23238) l calc(c + (0.4 - c) * 0.1) h / alpha)"
   end
 
   @tag verifies: "color-css-agrees"
   test "a blend's edges: weight 0 left out, nothing transparent, one color itself" do
     theme = Theme.default()
-    assert Color.resolve(blend([intensity(color(:red), 0)]), theme, :css) == "transparent"
-    assert Color.resolve(blend([color(:red)]), theme, :css) == "var(--mw-red, #c23238)"
+    assert resolved(blend([intensity(color(:red), 0)]), theme, :css) == "transparent"
+    assert resolved(blend([color(:red)]), theme, :css) == "var(--mw-red, #c23238)"
 
-    assert Color.resolve(blend([color(:red), intensity(color(:blue), 0)]), theme, :css) ==
+    assert resolved(blend([color(:red), intensity(color(:blue), 0)]), theme, :css) ==
              "var(--mw-red, #c23238)"
   end
 
   @tag verifies: "color-css-agrees"
   test "a stylesheet's theme switch carries through: the CSS names the theme's properties" do
-    css = Color.resolve(blend([color(:text), intensity(color(:bad), 0.3)]), Theme.default(), :css)
+    css = resolved(blend([color(:text), intensity(color(:bad), 0.3)]), Theme.default(), :css)
     assert css =~ "var(--mw-text, #333333)" and css =~ "var(--mw-bad, #c23238)"
   end
 
   @tag verifies: "color-css-agrees"
   test "the contrast ink is a literal in :css too" do
-    assert Color.resolve({:contrast, color(:text)}, Theme.default(), :css) == "#ffffff"
+    assert resolved(Color.contrast(color(:text)), Theme.default(), :css) == "#ffffff"
+  end
+
+  # A color resolved against a theme, the value of `Color.resolve/3`'s `{:ok, resolved}`.
+  defp resolved(value, theme, mode) do
+    {:ok, resolved} = Macaw.Layers.Color.resolve(value, theme, mode)
+    resolved
   end
 end

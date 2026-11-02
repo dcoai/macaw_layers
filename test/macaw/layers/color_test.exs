@@ -310,40 +310,50 @@ defmodule Macaw.Layers.ColorTest do
   end
 
   describe "color-vision simulation (spec/04 §1.5)" do
-    defp hex(string, deficiency),
-      do: string |> Color.parse() |> Vision.simulate(deficiency) |> Color.to_hex()
+    defp hex(string, deficiency) do
+      {:ok, seen} = string |> Color.parse() |> Vision.simulate(deficiency)
+      Color.to_hex(seen)
+    end
 
     @tag verifies: "color-vision-machado"
     test "the matrices are the paper's severity 1.0 matrices, and every row sums to one" do
       assert Vision.deficiencies() == [:protanopia, :deuteranopia, :tritanopia]
 
-      assert Vision.matrix(:protanopia) == [
-               [0.152286, 1.052583, -0.204868],
-               [0.114503, 0.786281, 0.099216],
-               [-0.003882, -0.048116, 1.051998]
-             ]
+      assert Vision.matrix(:protanopia) ==
+               {:ok,
+                [
+                  [0.152286, 1.052583, -0.204868],
+                  [0.114503, 0.786281, 0.099216],
+                  [-0.003882, -0.048116, 1.051998]
+                ]}
 
-      assert Vision.matrix(:deuteranopia) == [
-               [0.367322, 0.860646, -0.227968],
-               [0.280085, 0.672501, 0.047413],
-               [-0.011820, 0.042940, 0.968881]
-             ]
+      assert Vision.matrix(:deuteranopia) ==
+               {:ok,
+                [
+                  [0.367322, 0.860646, -0.227968],
+                  [0.280085, 0.672501, 0.047413],
+                  [-0.011820, 0.042940, 0.968881]
+                ]}
 
-      assert Vision.matrix(:tritanopia) == [
-               [1.255528, -0.076749, -0.178779],
-               [-0.078411, 0.930809, 0.147602],
-               [0.004733, 0.691367, 0.303900]
-             ]
+      assert Vision.matrix(:tritanopia) ==
+               {:ok,
+                [
+                  [1.255528, -0.076749, -0.178779],
+                  [-0.078411, 0.930809, 0.147602],
+                  [0.004733, 0.691367, 0.303900]
+                ]}
 
       for deficiency <- Vision.deficiencies(),
-          row <- Vision.matrix(deficiency),
+          {:ok, matrix} = Vision.matrix(deficiency),
+          row <- matrix,
           do: assert_in_delta(Enum.sum(row), 1.0, 1.0e-5)
     end
 
     @tag verifies: "color-vision-machado"
     property "a gray is its own simulation under every deficiency" do
       check all(v <- integer(0..255), deficiency <- member_of(Vision.deficiencies())) do
-        assert Color.to_rgb(Vision.simulate(Color.rgb(v, v, v), deficiency)) == {v, v, v}
+        assert {:ok, seen} = Vision.simulate(Color.rgb(v, v, v), deficiency)
+        assert Color.to_rgb(seen) == {v, v, v}
       end
     end
 
@@ -367,23 +377,25 @@ defmodule Macaw.Layers.ColorTest do
     @tag verifies: "color-vision-machado"
     test "none is the color, the opacity is kept, an unknown deficiency is refused, and recolor spares url references" do
       color = Color.rgb(12, 200, 99, 0.5)
-      assert Vision.simulate(color, :none) == color
-      assert Vision.simulate(color, :deuteranopia).opacity == 0.5
+      assert Vision.simulate(color, :none) == {:ok, color}
+      assert {:ok, %Color{opacity: 0.5}} = Vision.simulate(color, :deuteranopia)
 
-      assert_raise ArgumentError, ~r/:achromatopsia is not a deficiency/, fn ->
-        Vision.simulate(color, :achromatopsia)
-      end
+      assert Vision.simulate(color, :achromatopsia) ==
+               {:error, [{[:deficiency], {:enum, [:none | Vision.deficiencies()]}}]}
 
-      assert_raise ArgumentError, fn -> Vision.matrix(:none) end
+      assert Vision.matrix(:none) == {:error, [{[:deficiency], {:enum, Vision.deficiencies()}}]}
 
       svg =
         ~s|<g fill="#ff0000" style="stroke: #f00"><rect fill="url(#bad)" id="abc"/><text>#ff0000</text></g>|
 
       assert Vision.recolor(svg, :protanopia) ==
-               ~s|<g fill="#6d5f00" style="stroke: #6d5f00"><rect fill="url(#bad)" id="abc"/><text>#ff0000</text></g>|
+               {:ok,
+                ~s|<g fill="#6d5f00" style="stroke: #6d5f00"><rect fill="url(#bad)" id="abc"/><text>#ff0000</text></g>|}
 
-      assert Vision.recolor(svg, :none) == svg
-      assert_raise ArgumentError, fn -> Vision.recolor(svg, :mono) end
+      assert Vision.recolor(svg, :none) == {:ok, svg}
+
+      assert Vision.recolor(svg, :mono) ==
+               {:error, [{[:deficiency], {:enum, [:none | Vision.deficiencies()]}}]}
     end
   end
 end
