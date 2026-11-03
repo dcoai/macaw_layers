@@ -78,12 +78,14 @@ defmodule Macaw.Layers.UntrustedTest do
 
   @tag verifies: "untrusted-text-theme"
   test "a theme built in Elixir is held to the same rules, and every built-in passes them" do
-    assert_raise ArgumentError, ~r/font_family is unsafe as a font_family/, fn ->
-      Theme.new(font_family: "x;} body{color:red")
-    end
+    assert Theme.new(font_family: "x;} body{color:red") ==
+             {:error, [{[:font_family], {:unsafe, :font_family}}]}
 
-    assert_raise ArgumentError, ~r/styles\.bold\.class is unsafe as a class/, fn ->
-      Theme.new(styles: %{bold: %{class: "a>b"}})
+    assert Theme.new(styles: %{bold: %{class: "a>b"}}) ==
+             {:error, [{[:styles, "bold", :class], {:unsafe, :class}}]}
+
+    assert_raise ArgumentError, ~r/font_family: a font family may not hold/, fn ->
+      Theme.new!(font_family: "x;} body{color:red")
     end
 
     for name <- Theme.builtins(), do: assert(Theme.unsafe(Theme.builtin(name)) == [], name)

@@ -11,7 +11,7 @@ defmodule Macaw.Layers.Theme.ShadeTest do
   alias Macaw.Layers.Theme.Document
   alias Macaw.Layers.Test.CssColor
 
-  @brand Theme.new(name: :brand, colors: %{red: %{500 => ~RGB"#d62728", 100 => ~RGB"#fde8e8"}})
+  @brand Theme.new!(name: :brand, colors: %{red: %{500 => ~RGB"#d62728", 100 => ~RGB"#fde8e8"}})
 
   defp oklch(%Color{} = color), do: Color.to_oklch(color)
 
@@ -103,33 +103,28 @@ defmodule Macaw.Layers.Theme.ShadeTest do
     end
 
     @tag verifies: "themes-color-table-lookup"
-    test "pinned steps hold their contract" do
-      assert_raise ArgumentError,
-                   ~r/color "brand" breaks its contract: pinned steps must include 500/,
-                   fn ->
-                     Theme.new(colors: %{brand: %{100 => ~RGB"#fde8e8"}})
-                   end
+    test "pinned steps hold their contract, each refusal a fault at the entry" do
+      for {steps, words} <- [
+            {%{100 => ~RGB"#fde8e8"}, "pinned steps must include 500"},
+            {%{500 => ~RGB"#d62728", 1100 => ~RGB"#000000"},
+             "a pinned step is an integer in 0..1000, got 1100"},
+            {%{500 => ~RGB"#d62728", 100 => :pale},
+             "a pinned step is a literal color, got :pale"},
+            {%{500 => ~RGB"#d62728", 100 => "#fde8e8"},
+             ~s(a pinned step is a literal color: "#fde8e8" is text, and a string is never a color)}
+          ] do
+        assert {:error, [{[:colors, "brand"], {:contract, message}}]} =
+                 Theme.new(colors: %{brand: steps})
 
-      assert_raise ArgumentError, ~r/a pinned step is an integer in 0\.\.1000, got 1100/, fn ->
-        Theme.new(colors: %{brand: %{500 => ~RGB"#d62728", 1100 => ~RGB"#000000"}})
+        assert message =~ words
       end
-
-      assert_raise ArgumentError, ~r/a pinned step is a literal color, got :pale/, fn ->
-        Theme.new(colors: %{brand: %{500 => ~RGB"#d62728", 100 => :pale}})
-      end
-
-      assert_raise ArgumentError,
-                   ~r/a pinned step is a literal color: "#fde8e8" is text, and a string is never a color/,
-                   fn ->
-                     Theme.new(colors: %{brand: %{500 => ~RGB"#d62728", 100 => "#fde8e8"}})
-                   end
     end
   end
 
   describe "the codec" do
     @tag verifies: "themes-document-forms"
     test "a shade round-trips through JSON as $shade" do
-      theme = Theme.new(name: :pale, colors: %{wash: shade(color(:red), 100)})
+      theme = Theme.new!(name: :pale, colors: %{wash: shade(color(:red), 100)})
       {:ok, json} = Document.to_json(theme)
       assert json =~ ~s({"$shade":[{"$color":"red"},100]})
       assert {:ok, back} = Document.from_json(json)

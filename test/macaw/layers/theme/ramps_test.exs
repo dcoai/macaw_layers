@@ -26,6 +26,16 @@ defmodule Macaw.Layers.Theme.RampsTest do
 
   defp lch(%Color{} = color), do: Color.to_hcl(color)
 
+  # The contract message new/1 gives at `path`: every contract broken is a fault there.
+  defp broken(fields, path) do
+    assert {:error, faults} = Theme.new(fields)
+
+    assert [message | _] = for({^path, {:contract, message}} <- faults, do: message),
+           inspect(faults)
+
+    message
+  end
+
   describe "the shipped themes" do
     @tag verifies: "themes-ramps-contracts"
     test "every one holds every ramp and role contract" do
@@ -88,25 +98,26 @@ defmodule Macaw.Layers.Theme.RampsTest do
   describe "contracts refuse a theme that breaks one, naming the ramp" do
     @tag verifies: "themes-ramps-contracts"
     test "reordered status hues" do
-      error =
-        assert_raise ArgumentError, fn ->
-          Theme.new(name: :house, ramps: %{status: [~RGB"#c23238", ~RGB"#bd7407", ~RGB"#4ca34b"]})
-        end
+      fields = [name: :house, ramps: %{status: [~RGB"#c23238", ~RGB"#bd7407", ~RGB"#4ca34b"]}]
+      assert broken(fields, [:ramps, "status"]) =~ "good (0) must be green or blue"
 
-      assert error.message =~ "theme \"house\": ramp \"status\" breaks its contract"
-      assert error.message =~ "good (0) must be green or blue"
+      assert_raise ArgumentError,
+                   ~r/the theme "house" can't be built:\n  ramps.status: breaks/,
+                   fn ->
+                     Theme.new!(fields)
+                   end
     end
 
     @tag verifies: "themes-ramps-contracts"
     test "status lightness that is not monotonic" do
-      error =
-        assert_raise ArgumentError, fn ->
-          Theme.new(ramps: %{status: [~RGB"#4ca34b", ~RGB"#e0a030", ~RGB"#c23238"]})
-        end
+      message =
+        broken([ramps: %{status: [~RGB"#4ca34b", ~RGB"#e0a030", ~RGB"#c23238"]}], [
+          :ramps,
+          "status"
+        ])
 
-      assert error.message =~ ~s(ramp "status")
-      assert error.message =~ "lightness must change one way along the ramp, by at least 3 L*"
-      assert error.message =~ ~s(anchor 2 "#e0a030")
+      assert message =~ "lightness must change one way along the ramp, by at least 3 L*"
+      assert message =~ ~s(anchor 2 "#e0a030")
     end
 
     @tag verifies: "themes-ramps-contracts"
@@ -177,43 +188,31 @@ defmodule Macaw.Layers.Theme.RampsTest do
 
     @tag verifies: "themes-ramps-contracts"
     test "what is not a ramp, a role or a color" do
-      assert_raise ArgumentError, ~r/ramp "heat" breaks its contract: is not a ramp/, fn ->
-        Theme.new(ramps: %{heat: [~RGB"#fff", ~RGB"#000"]})
-      end
+      assert broken([ramps: %{heat: [~RGB"#fff", ~RGB"#000"]}], [:ramps, "heat"]) =~
+               "is not a ramp"
 
-      assert_raise ArgumentError,
-                   ~r/color "good" breaks its contract: "nope" is text, and a string is never a color/,
-                   fn ->
-                     Theme.new(colors: %{good: "nope"})
-                   end
+      assert broken([colors: %{good: "nope"}], [:colors, "good"]) =~
+               ~s("nope" is text, and a string is never a color)
 
-      assert_raise ArgumentError, ~r/color "mine" breaks its contract: names "nope"/, fn ->
-        Theme.new(colors: %{mine: {:color, :nope}})
-      end
+      assert broken([colors: %{mine: {:color, :nope}}], [:colors, "mine"]) =~ ~s(names "nope")
 
-      assert_raise ArgumentError, ~r/color "a" breaks its contract: reaches itself/, fn ->
-        Theme.new(colors: %{a: {:color, :b}, b: {:color, :a}})
-      end
+      assert broken([colors: %{a: {:color, :b}, b: {:color, :a}}], [:colors, "a"]) =~
+               "reaches itself"
 
-      assert_raise ArgumentError, ~r/needs at least two anchors/, fn ->
-        Theme.new(ramps: %{sequential: [~RGB"#004580"]})
-      end
+      assert broken([ramps: %{sequential: [~RGB"#004580"]}], [:ramps, "sequential"]) =~
+               "needs at least two anchors"
 
-      assert_raise ArgumentError,
-                   ~r/anchor 2 "nope" is text, and a string is never a color/,
-                   fn ->
-                     Theme.new(ramps: %{sequential: [~RGB"#e9f2fc", "nope"]})
-                   end
+      assert broken([ramps: %{sequential: [~RGB"#e9f2fc", "nope"]}], [:ramps, "sequential"]) =~
+               ~s(anchor 2 "nope" is text, and a string is never a color)
 
-      assert_raise ArgumentError, ~r/anchor 1 :nope is not a color/, fn ->
-        Theme.new(ramps: %{sequential: [:nope, ~RGB"#004580"]})
-      end
+      assert broken([ramps: %{sequential: [:nope, ~RGB"#004580"]}], [:ramps, "sequential"]) =~
+               "anchor 1 :nope is not a color"
     end
 
     @tag verifies: "themes-ramps-contracts"
     test "a background alone never breaks a contract: lightness may run either way" do
-      assert Theme.new(background: ~RGB"#000000").ramps == Theme.default().ramps
-      assert Theme.new(background: Color.rgb(0, 0, 0, 0)).name == "default"
+      assert Theme.new!(background: ~RGB"#000000").ramps == Theme.default().ramps
+      assert Theme.new!(background: Color.rgb(0, 0, 0, 0)).name == "default"
     end
   end
 
@@ -283,11 +282,11 @@ defmodule Macaw.Layers.Theme.RampsTest do
 
     @tag verifies: "themes-builtins-values"
     test "new/1 and merge/2 merge ramps and roles key by key" do
-      theme = Theme.new(ramps: %{sequential: [~RGB"#fff5eb", ~RGB"#fd8d3c", ~RGB"#8c2d04"]})
+      theme = Theme.new!(ramps: %{sequential: [~RGB"#fff5eb", ~RGB"#fd8d3c", ~RGB"#8c2d04"]})
       assert theme.ramps["status"] == Theme.default().ramps["status"]
       assert theme.ramps["sequential"] == [~RGB"#fff5eb", ~RGB"#fd8d3c", ~RGB"#8c2d04"]
 
-      night = Theme.merge(Theme.dark(), roles: %{info: ~RGB"#5e95d3"})
+      night = Theme.merge!(Theme.dark(), roles: %{info: ~RGB"#5e95d3"})
       assert night.colors == %{Theme.dark().colors | "info" => ~RGB"#5e95d3"}
       assert night.ramps == Theme.dark().ramps
     end

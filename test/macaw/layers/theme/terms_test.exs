@@ -29,7 +29,7 @@ defmodule Macaw.Layers.Theme.TermsTest do
   # anchor names the host's color by its atom, which new/1 holds as its string, as the
   # document (v0.2.4's included) reads it (spec/04 §2.1).
   defp house do
-    Theme.new(
+    Theme.new!(
       name: :house,
       series: [~RGB"#2f5d8a", ~RGB"#b5651d", ~RGB"#a23b3b"],
       background: ~RGB"#fbfaf6",
@@ -276,7 +276,7 @@ defmodule Macaw.Layers.Theme.TermsTest do
       v1 = fn theme -> JSON.encode!(%{"$version" => 1, "theme" => theme}) end
 
       assert Document.from_json(v1.(%{"axis" => "steelblue", "grid" => "rgba(0, 0, 0, 0.5)"})) ==
-               {:ok, Theme.new(axis: Color.parse!("steelblue"), grid: Color.rgb(0, 0, 0, 0.5))}
+               {:ok, Theme.new!(axis: Color.parse!("steelblue"), grid: Color.rgb(0, 0, 0, 0.5))}
 
       assert Document.from_json(v1.(%{"axis" => "currentColor", "series" => ["#fff", "nope"]})) ==
                {:error,
@@ -304,7 +304,7 @@ defmodule Macaw.Layers.Theme.TermsTest do
           entries <- list_of(entry(), max_length: 5),
           paint <- one_of([literal(), constant({:color, :text})])
         ) do
-      Theme.new(
+      Theme.new!(
         name: name,
         series: series,
         axis: axis,

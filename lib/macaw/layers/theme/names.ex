@@ -39,24 +39,6 @@ defmodule Macaw.Layers.Theme.Names do
   end
 
   @doc false
-  # `normalize/1`, raising `ArgumentError` for a name given in both spellings, naming the
-  # theme: the one the fields name, else `name`.
-  @spec normalize!(map(), atom() | String.t()) :: map()
-  def normalize!(fields, name) do
-    case normalize(fields) do
-      {:ok, fields} ->
-        fields
-
-      {:duplicate, [key, both]} ->
-        theme = name(Map.get(fields, :name, name))
-
-        raise ArgumentError,
-              "theme #{inspect(theme)}: #{key} gives #{inspect(both)} both as an atom and as " <>
-                "a string; a theme's names are strings, so the two are one name: give it once"
-    end
-  end
-
-  @doc false
   # A map of names to entries, each name its string and each entry read by `entry`:
   # `{:ok, map}`, or `{:duplicate, name}`, the least name given in both spellings. A
   # keyword list is read as its map; anything else is left for its check to refuse.

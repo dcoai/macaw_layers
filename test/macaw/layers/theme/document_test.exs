@@ -23,7 +23,7 @@ defmodule Macaw.Layers.Theme.DocumentTest do
     def words, do: %{atoms: [:step]}
   end
 
-  @house Theme.new(
+  @house Theme.new!(
            name: :house,
            series: [~RGB"#2f5d8a", ~RGB"#b5651d", ~RGB"#a23b3b"],
            background: ~RGB"#fbfaf6",
@@ -65,7 +65,7 @@ defmodule Macaw.Layers.Theme.DocumentTest do
     @tag verifies: "themes-document-forms"
     test "a theme's own root defaults travel in its document" do
       defaults = %{stroke: %{width: 1.5}, line: %{curve: %{type: :step}}}
-      theme = Theme.merge(@house, defaults: defaults, extensions: [Steps])
+      theme = Theme.merge!(@house, defaults: defaults, extensions: [Steps])
       # Every name a string; the words of an entry as given, `:step` outside the library's
       # vocabulary included (spec/04 §2.1).
       held = %{"stroke" => %{width: 1.5}, "line" => %{curve: %{type: :step}}}
@@ -121,7 +121,7 @@ defmodule Macaw.Layers.Theme.DocumentTest do
                {:ok, theme}
 
       # A host's name spelled as the library's is that name, the host's entry winning.
-      host = Theme.new(name: :house, colors: %{"info" => ~RGB"#123456"})
+      host = Theme.new!(name: :house, colors: %{"info" => ~RGB"#123456"})
       assert host.colors["info"] === ~RGB"#123456"
       assert Document.node(host).colors["info"] === ~RGB"#123456"
 
@@ -134,7 +134,7 @@ defmodule Macaw.Layers.Theme.DocumentTest do
     @tag verifies: ["stores-bundle-vocabulary", "themes-extension-words"]
     test "a bundle reads a theme entry with its type's vocabulary, as the theme reads alone" do
       defaults = %{line: %{curve: %{type: :step}}}
-      theme = Theme.merge(@house, defaults: defaults, extensions: [Steps])
+      theme = Theme.merge!(@house, defaults: defaults, extensions: [Steps])
       store = {Memory, start_supervised!({Memory, types: [Document]}, id: :worded)}
       {:ok, id} = Store.put(store, %{id: nil, name: "Steps", fragment: Document.fragment(theme)})
       bundle = Bundle.export(store, id, "lib")
@@ -193,7 +193,7 @@ defmodule Macaw.Layers.Theme.DocumentTest do
     @tag verifies: "themes-document-forms"
     test "a partial node names only what it changes; the rest is the default's" do
       {:ok, theme} = Document.from_map(%{theme: %{axis: ~RGB"#111111"}})
-      assert theme == Theme.new(axis: ~RGB"#111111")
+      assert theme == Theme.new!(axis: ~RGB"#111111")
     end
   end
 

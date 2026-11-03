@@ -59,7 +59,18 @@ defmodule Macaw.Layers.Theme do
 
   alias Macaw.Layers.{Color, Untrusted}
   alias Macaw.Layers.Color.Typed
-  alias Macaw.Layers.Theme.{Contract, Contrast, Extension, Names, Palette, Roles, Slots, Table}
+
+  alias Macaw.Layers.Theme.{
+    Contract,
+    Contrast,
+    Extension,
+    Fields,
+    Names,
+    Palette,
+    Roles,
+    Slots,
+    Table
+  }
 
   # Every color of the built-ins a literal term, read from its text when this compiles.
   @light_series Enum.map(
@@ -492,18 +503,57 @@ defmodule Macaw.Layers.Theme do
 
   @doc """
   `default/0` with the given fields replaced; `ramps`, `colors`, `styles` and `defaults`
-  merged key by key. An unknown field raises `KeyError`; an empty `series`, a series or
-  furniture color that is not a literal color, or a ramp, color or palette entry that breaks
-  its contract, raises `ArgumentError` (§2.6). A string is never a color: read text with
-  `Macaw.Layers.Color.parse!/1`, or write it in the source as `~RGB"#555555"`.
+  merged key by key: `{:ok, theme}`, or every fault by path from the fields, judged as a
+  theme document's node is (§5), so a theme written in code and one read from a document
+  answer one way. The faults: an unknown field, `:unknown_key`; a series or furniture
+  color that is not a literal color, `{:type, :color}` (a string is never a color: read
+  text with `Macaw.Layers.Color.parse/1`, or write it in the source as `~RGB"#555555"`); an
+  empty `series`, `{:type, :colors}`, and one too long, `{:limit, :series, max, n}`; a
+  field of the wrong shape; a name given both as its atom and its string,
+  `{:duplicate, :name}`; an extension that can't be held (`extensions:`, at
+  `[:extensions, i | …]`); untrusted text that is unsafe, `{:unsafe, kind}`; and each ramp,
+  color or palette entry that breaks its contract, `{:contract, message}` at `[:ramps |
+  :colors | :styles, name]` (§2.6). `format/1` words them.
 
-      iex> Macaw.Layers.Theme.new(axis: Macaw.Layers.Color.parse!("#555555")).axis
+      iex> {:ok, theme} = Macaw.Layers.Theme.new(axis: Macaw.Layers.Color.parse!("#555555"))
+      iex> theme.axis
       %Macaw.Layers.Color{r: 85.0, g: 85.0, b: 85.0, opacity: 1.0}
       iex> Macaw.Layers.Theme.new(axis: "#555")
-      ** (ArgumentError) theme "default": axis "#555" is text, and a string is never a color: read it with Macaw.Layers.Color.parse!/1, or write ~RGB"#555"
+      {:error, [{[:axis], {:type, :color}}]}
   """
-  @spec new(keyword() | map()) :: t()
+  @spec new(keyword() | map()) :: {:ok, t()} | {:error, [Macaw.Layers.Fault.t(), ...]}
   def new(fields), do: merge(%{default() | dark: nil}, fields)
+
+  @doc "`new/1`, or an `ArgumentError` naming every fault: a theme written in code."
+  @spec new!(keyword() | map()) :: t()
+  def new!(fields) do
+    case new(fields) do
+      {:ok, theme} -> theme
+      {:error, faults} -> raise ArgumentError, unbuilt(fields, faults)
+    end
+  end
+
+  @doc """
+  A theme's fault as a person reads it, its path from the fields: the kernel's words
+  (`Macaw.Layers.Fault.format/2`), and a theme's own reasons.
+
+      iex> Macaw.Layers.Theme.format({[:axis], {:type, :color}})
+      ~s|axis: must be a literal color, and text never is one: read it with Macaw.Layers.Color.parse/1, or write ~RGB"..."|
+  """
+  @spec format(Macaw.Layers.Fault.t()) :: String.t()
+  def format(fault), do: Macaw.Layers.Fault.format(fault, root: "theme", words: &Fields.words/1)
+
+  defp unbuilt(fields, faults) do
+    name =
+      case fields do
+        %{name: name} -> name
+        [_ | _] = list -> if Keyword.keyword?(list), do: Keyword.get(list, :name)
+        _other -> nil
+      end
+
+    theme = if name, do: " #{inspect(Names.name(name))}", else: ""
+    "the theme#{theme} can't be built:\n" <> Enum.map_join(faults, "\n", &("  " <> format(&1)))
+  end
 
   # A color builder's answer, `{:ok, value}`, stands for its value wherever a field holds a
   # color, so a theme written in code pipes its colors (`Macaw.Layers.Color.color/1`).
@@ -516,57 +566,71 @@ defmodule Macaw.Layers.Theme do
 
   @doc """
   The theme with the given fields replaced, `ramps`, `colors`, `styles` and `defaults` merged
-  key by key over its own; the checks of `new/1` apply.
+  key by key over its own: `{:ok, theme}`, or every fault, as `new/1` judges them. A color
+  builder's answer (`Macaw.Layers.Color.color/1` and the rest) stands for its value wherever
+  a field holds a color.
 
-      iex> theme = Macaw.Layers.Theme.new(name: :house, styles: %{muted: %{opacity: 0.4}})
+      iex> {:ok, theme} = Macaw.Layers.Theme.new(name: :house, styles: %{muted: %{opacity: 0.4}})
       iex> Macaw.Layers.Theme.style(theme, :muted)
       %{opacity: 0.4}
-      iex> Macaw.Layers.Theme.new(name: :house, colors: %{warning: Macaw.Layers.Color.parse!("#f5c242")})
-      ** (ArgumentError) theme "house": style "warning" breaks its contract: fill {:color, "warning"} is 1.65:1 against #ffffff; a role style's paint must reach 3:1 (WCAG 1.4.11, non-text contrast)
+      iex> {:error, [{[:styles, "warning"], {:contract, message}} | _]} =
+      ...>   Macaw.Layers.Theme.new(name: :house, colors: %{warning: Macaw.Layers.Color.parse!("#f5c242")})
+      iex> message
+      ~s|fill {:color, "warning"} is 1.65:1 against #ffffff; a role style's paint must reach 3:1 (WCAG 1.4.11, non-text contrast)|
 
   Names are strings (§2.1): a name given as an atom is its string, so a host's `"info"`
   and the library's `:info` are one name, the one given winning; a name given both ways in
-  one map raises.
+  one map is `{:duplicate, :name}` at it.
 
-      iex> Macaw.Layers.Theme.new(colors: %{"info" => Macaw.Layers.Color.parse!("#2f5d8a")})
+      iex> Macaw.Layers.Theme.new!(colors: %{"info" => Macaw.Layers.Color.parse!("#2f5d8a")})
       ...> |> Macaw.Layers.Theme.resolve(:info, :css)
       "var(--mw-info, #2f5d8a)"
   """
-  @spec merge(t(), keyword() | map()) :: t()
+  @spec merge(t(), keyword() | map()) :: {:ok, t()} | {:error, [Macaw.Layers.Fault.t(), ...]}
   def merge(%__MODULE__{} = theme, fields) do
-    theme = build(theme, built(fields))
+    with {:ok, fields} <- fields(fields) do
+      {extensions, fields} = Map.pop(fields, :extensions, theme.extensions)
 
-    if theme.series == [], do: raise(ArgumentError, "series: a theme needs at least one color")
-
-    if length(theme.series) > Slots.max(),
-      do:
-        raise(
-          ArgumentError,
-          "series: a theme holds at most #{Slots.max()} colors, got #{length(theme.series)}"
-        )
-
-    literals!(theme)
-
-    case unsafe(theme) do
-      [] ->
-        :ok
-
-      [{path, {:unsafe, kind}} | _] ->
-        raise ArgumentError,
-              "theme #{inspect(theme.name)}: #{Enum.join(path, ".")} is unsafe as a " <>
-                "#{kind}: #{unsafe_words(kind)} (spec/01 §8)"
-    end
-
-    case check(theme) do
-      :ok ->
-        theme
-
-      {:error, {kind, name}, message} ->
-        raise ArgumentError,
-              "theme #{inspect(theme.name)}: #{kind} #{inspect(name)} breaks its contract: " <>
-                message
+      with :ok <- check_extensions(extensions),
+           do: Fields.judge(theme, fields, extensions, roles: true)
     end
   end
+
+  @doc "`merge/2`, or an `ArgumentError` naming every fault."
+  @spec merge!(t(), keyword() | map()) :: t()
+  def merge!(theme, fields) do
+    case merge(theme, fields) do
+      {:ok, theme} -> theme
+      {:error, faults} -> raise ArgumentError, unbuilt(fields, faults)
+    end
+  end
+
+  # The fields as a map, each builder's answer its value: a keyword list, or a map whose
+  # keys are atoms, as a theme's fields are.
+  defp fields(%{} = fields) when not is_struct(fields) do
+    if fields |> Map.keys() |> Enum.all?(&is_atom/1),
+      do: {:ok, built(fields)},
+      else: {:error, [{[], {:type, :keyword}}]}
+  end
+
+  defp fields(fields) when is_list(fields) do
+    if Keyword.keyword?(fields),
+      do: {:ok, fields |> Map.new() |> built()},
+      else: {:error, [{[], {:type, :keyword}}]}
+  end
+
+  defp fields(_other), do: {:error, [{[], {:type, :keyword}}]}
+
+  @doc false
+  # The extensions a theme carries, checked against the library's names (`Extension.check/3`).
+  @spec check_extensions(term()) :: :ok | {:error, [Macaw.Layers.Fault.t(), ...]}
+  def check_extensions(extensions),
+    do:
+      Extension.check(
+        extensions,
+        Palette.fixed_names() ++ Palette.series(Palette.builtin()),
+        @library_color_names
+      )
 
   @doc false
   # The theme's untrusted text that is unsafe (spec/01 §8), `{path, {:unsafe, kind}}` by
@@ -611,61 +675,39 @@ defmodule Macaw.Layers.Theme do
     family ++ class
   end
 
-  defp unsafe_words(:font_family),
-    do:
-      "a font family may not hold <, >, /, ;, {, }, \\ or a control character, and closes every quote"
-
-  defp unsafe_words(:class), do: "a class is CSS class names separated by spaces"
-
   @doc false
-  # `merge/2`'s first half: the fields replaced and merged, the extensions checked, nothing
-  # else checked.
+  # `merge/2`'s first half: the fields replaced and merged over the theme, nothing checked.
+  # It takes fields `Theme.Fields.judge/4` has judged, and answers for any: a name map that
+  # is no map leaves the theme's, and a key no theme has is dropped, for the judge to refuse.
   @spec build(t(), keyword() | map()) :: t()
   def build(%__MODULE__{} = theme, fields) do
     # Every name a string, once, here (§2.1); words as given.
-    fields = fields |> Map.new() |> Names.normalize!(theme.name)
+    fields = Map.new(fields)
+
+    fields =
+      with({:ok, normalized} <- Names.normalize(fields), do: normalized, else: (_ -> fields))
+
     {ramps, fields} = Map.pop(fields, :ramps, %{})
     # The role colors of before visualize#663 are names of the color table.
     {roles, fields} = Map.pop(fields, :roles, %{})
     {colors, fields} = Map.pop(fields, :colors, %{})
     {styles, fields} = Map.pop(fields, :styles, %{})
     {defaults, fields} = Map.pop(fields, :defaults, %{})
-    theme = struct!(theme, fields)
-
-    Extension.check!(
-      theme.extensions,
-      Palette.fixed_names() ++ Palette.series(Palette.builtin()),
-      @library_color_names
-    )
+    theme = struct(theme, fields)
 
     %{
       theme
-      | ramps: merged(theme.ramps, ramps, :ramps),
-        colors: theme.colors |> merged(roles, :roles) |> merged(colors, :colors),
-        styles: merged(theme.styles, styles, :styles),
-        defaults: merged(theme.defaults, defaults, :defaults)
+      | ramps: merged(theme.ramps, ramps),
+        colors: theme.colors |> merged(roles) |> merged(colors),
+        styles: merged(theme.styles, styles),
+        defaults: merged(theme.defaults, defaults)
     }
   end
 
-  # The series and the furniture hold literal colors, terms (§2.1): text is refused naming
-  # the edges that read it.
-  defp literals!(theme) do
-    fields =
-      Enum.with_index(List.wrap(theme.series), &{"series[#{&2}]", &1}) ++
-        Enum.map(@furniture, &{Atom.to_string(&1), Map.fetch!(theme, &1)})
-
-    for {field, value} <- fields, not Color.literal?(value) do
-      raise ArgumentError, "theme #{inspect(theme.name)}: #{field} #{not_color(value)}"
-    end
-
-    :ok
-  end
-
-  defp merged(own, given, _key) when is_map(given) and not is_struct(given),
+  defp merged(own, given) when is_map(given) and not is_struct(given),
     do: Map.merge(own || %{}, given)
 
-  defp merged(_own, given, key),
-    do: raise(ArgumentError, "#{key}: a map of name to value, got #{inspect(given)}")
+  defp merged(own, _given), do: own
 
   @doc """
   `:ok`, or `{:error, subject, message}` for the first ramp, color or palette entry of the
@@ -748,7 +790,7 @@ defmodule Macaw.Layers.Theme do
   @doc """
   The theme's slot names: `"series_1"` to `"series_n"`, then the fixed slots.
 
-      iex> Macaw.Layers.Theme.new(series: [Macaw.Layers.Color.parse!("#3b6fa8"), Macaw.Layers.Color.parse!("#d9730d")])
+      iex> Macaw.Layers.Theme.new!(series: [Macaw.Layers.Color.parse!("#3b6fa8"), Macaw.Layers.Color.parse!("#d9730d")])
       ...> |> Macaw.Layers.Theme.slots()
       ...> |> Enum.take(4)
       ["series_1", "series_2", "axis", "grid"]

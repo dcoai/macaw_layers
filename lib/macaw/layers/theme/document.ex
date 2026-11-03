@@ -39,7 +39,7 @@ defmodule Macaw.Layers.Theme.Document do
   name maps and every other key `:override`, so a theme document stacks over a built-in as
   `Macaw.Layers.Theme.new/1` merges.
 
-      iex> theme = Macaw.Layers.Theme.new(name: :house, axis: Macaw.Layers.Color.parse!("#555555"))
+      iex> theme = Macaw.Layers.Theme.new!(name: :house, axis: Macaw.Layers.Color.parse!("#555555"))
       iex> Macaw.Layers.Theme.Document.from_map(Macaw.Layers.Theme.Document.to_map(theme))
       {:ok, theme}
       iex> Macaw.Layers.Theme.Document.from_map(%{theme: :dark})
@@ -57,11 +57,10 @@ defmodule Macaw.Layers.Theme.Document do
 
   alias Macaw.Layers.{Color, Document, Fault, Form, Fragment, Theme, Var, Version}
   alias Macaw.Layers.Color.Form, as: ColorForm
-  alias Macaw.Layers.Theme.{Extension, Names, Words}
+  alias Macaw.Layers.Theme.{Extension, Fields, Words}
 
   @unions [:ramps, :colors, :styles, :defaults]
   @furniture [:axis, :grid, :text, :background, :surface]
-  @series_max Macaw.Layers.Theme.Slots.max()
 
   # -- the document ------------------------------------------------------------------------
 
@@ -146,97 +145,15 @@ defmodule Macaw.Layers.Theme.Document do
   end
 
   defp build(node, extensions) when is_map(node) do
-    with {:ok, node} <- names(node),
-         :ok <- faults(variables(node, [:theme])),
-         :ok <- faults(shape(node)) do
-      theme = Theme.build(%{Theme.default() | dark: nil}, Map.put(node, :extensions, extensions))
-      unsafe = for {path, reason} <- Theme.unsafe(theme), do: {[:theme | path], reason}
-
-      case unsafe ++ Enum.map(Theme.violations(theme), &contract/1) do
-        [] -> {:ok, theme}
-        faults -> {:error, Fault.sort(faults)}
+    with :ok <- Theme.check_extensions(extensions) do
+      case Fields.judge(%{Theme.default() | dark: nil}, node, extensions) do
+        {:ok, theme} -> {:ok, theme}
+        {:error, faults} -> {:error, for({path, reason} <- faults, do: {[:theme | path], reason})}
       end
     end
   end
 
   defp build(_other, _extensions), do: {:error, [{[:theme], {:type, :map}}]}
-
-  defp faults([]), do: :ok
-  defp faults(faults), do: {:error, Fault.sort(faults)}
-
-  defp contract({{kind, name}, message}),
-    do: {[:theme, plural(kind), name], {:contract, message}}
-
-  defp plural(:ramp), do: :ramps
-  defp plural(:color), do: :colors
-  defp plural(:style), do: :styles
-
-  # The node's names as strings, by the theme's one normalization (`Theme.Names`), whichever
-  # way the node came: the JSON form's are strings already, and a value built in Elixir may
-  # spell them as atoms. A name given both ways in one map is `{:duplicate, :name}`.
-  defp names(node) do
-    case Names.normalize(node) do
-      {:ok, node} -> {:ok, node}
-      {:duplicate, [key, name]} -> {:error, [{[:theme, key, name], {:duplicate, :name}}]}
-    end
-  end
-
-  defp variables(%Var{name: name}, path), do: [{path, {:unresolved, :var, name}}]
-  defp variables(%_{}, _path), do: []
-
-  defp variables(map, path) when is_map(map),
-    do: Enum.flat_map(map, fn {k, v} -> variables(v, path ++ [k]) end)
-
-  defp variables(list, path) when is_list(list),
-    do: list |> Enum.with_index() |> Enum.flat_map(fn {v, i} -> variables(v, path ++ [i]) end)
-
-  defp variables(_leaf, _path), do: []
-
-  # Every field a theme has, each of the shape it holds.
-  defp shape(node) do
-    Enum.flat_map(node, fn {key, value} ->
-      cond do
-        key not in Words.fields() -> [{[:theme, key], :unknown_key}]
-        true -> field(key, value)
-      end
-    end)
-  end
-
-  defp field(:series, series) when is_list(series) and length(series) > @series_max,
-    do: [{[:theme, :series], {:limit, :series, @series_max, length(series)}}]
-
-  # The series and the furniture are literal colors, terms: a string is never one.
-  defp field(:series, [_ | _] = series) do
-    for {c, i} <- Enum.with_index(series),
-        not Color.literal?(c),
-        do: {[:theme, :series, i], {:type, :color}}
-  end
-
-  defp field(:series, _other), do: [{[:theme, :series], {:type, :colors}}]
-
-  defp field(key, value) when key in @furniture,
-    do: if(Color.literal?(value), do: [], else: [{[:theme, key], {:type, :color}}])
-
-  defp field(:font_family, value) when is_binary(value), do: []
-  defp field(:font_family, _value), do: [{[:theme, :font_family], {:type, :string}}]
-
-  defp field(key, value)
-       when key in [:font_size, :label_size, :title_size] and is_number(value) and value > 0,
-       do: []
-
-  defp field(key, _value) when key in [:font_size, :label_size, :title_size],
-    do: [{[:theme, key], {:type, :pos_number}}]
-
-  defp field(key, value) when key in @unions and is_map(value) and not is_struct(value), do: []
-  defp field(key, _value) when key in @unions, do: [{[:theme, key], {:type, :map}}]
-  defp field(:name, value) when is_binary(value), do: []
-  defp field(:name, _value), do: [{[:theme, :name], {:type, :string}}]
-
-  defp field(key, value) when key in [:dark, :light] do
-    if value == nil or Theme.builtin(value) != nil,
-      do: [],
-      else: [{[:theme, key], {:unknown_theme, value}}]
-  end
 
   # -- the behaviors -----------------------------------------------------------------------
 

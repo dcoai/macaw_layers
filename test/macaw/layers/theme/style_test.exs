@@ -143,7 +143,7 @@ defmodule Macaw.Layers.Theme.StyleTest do
   test "a theme without a style type of an extension stacks with Theme.Style" do
     assert Theme.style_type(Theme.default()) == Style
 
-    theme = Theme.new(styles: %{"hover" => ["active", %{stroke: %{type: :gradient, angle: 90}}]})
+    theme = Theme.new!(styles: %{"hover" => ["active", %{stroke: %{type: :gradient, angle: 90}}]})
 
     assert Theme.style(theme, :hover) == %{
              stroke: %{type: :gradient, color: {:color, "text"}, width: 3, angle: 90}
@@ -155,7 +155,7 @@ defmodule Macaw.Layers.Theme.StyleTest do
 
     @tag verifies: "themes-extensions-style-type"
     test "its under/3 drops a solid's color under a gradient in style/2 and compose" do
-      theme = Theme.new(extensions: [Paints], styles: %{"hover" => ["active", @gradient]})
+      theme = Theme.new!(extensions: [Paints], styles: %{"hover" => ["active", @gradient]})
       assert Theme.style_type(theme) == Gradients
 
       expected = %{stroke: %{type: :gradient, width: 3, angle: 90}}
@@ -172,33 +172,29 @@ defmodule Macaw.Layers.Theme.StyleTest do
     @tag verifies: "themes-extensions-style-type"
     test "its under/3 decides the contracts: a grid whose stroke loses its color is refused" do
       styles = %{"grid" => ["hover", @gradient]}
-      plain = Theme.new(styles: styles)
+      plain = Theme.new!(styles: styles)
       assert Theme.check(plain) == :ok
 
       assert [{{:style, "grid"}, message}] = Theme.violations(%{plain | extensions: [Paints]})
       assert message =~ "the grid must resolve a stroke"
 
-      assert_raise ArgumentError,
-                   ~r/style "grid" breaks its contract: the grid must resolve/,
-                   fn ->
-                     Theme.new(extensions: [Paints], styles: styles)
-                   end
+      assert {:error, [{[:styles, "grid"], {:contract, message}}]} =
+               Theme.new(extensions: [Paints], styles: styles)
+
+      assert message =~ "the grid must resolve"
     end
 
     @tag verifies: "themes-extensions-style-type"
-    test "two extensions giving a style type raise naming both; a style type is a fragment type" do
-      assert_raise ArgumentError,
-                   ~s(extensions "paints" and "brushes" both give a style type; a theme ) <>
-                     "stacks its palette with one",
-                   fn -> Theme.new(extensions: [Paints, Brushes]) end
+    test "two extensions giving a style type are a fault naming both; a style type is a fragment type" do
+      assert Theme.new(extensions: [Paints, Brushes]) ==
+               {:error, [{[:extensions], {:style_types, ["paints", "brushes"]}}]}
 
-      assert_raise ArgumentError, ~r/extension "untyped": style_type\/0 is a fragment type/, fn ->
-        Theme.new(extensions: [Untyped])
-      end
+      assert Theme.new(extensions: [Untyped]) ==
+               {:error, [{[:extensions, 0, :style_type], {:type, :fragment_type}}]}
 
       # One extension's style type alongside extensions that give none is the one.
-      assert Theme.style_type(Theme.new(extensions: [Plain, Paints])) == Gradients
-      assert Theme.style_type(Theme.new(extensions: [Plain])) == Style
+      assert Theme.style_type(Theme.new!(extensions: [Plain, Paints])) == Gradients
+      assert Theme.style_type(Theme.new!(extensions: [Plain])) == Style
     end
   end
 end

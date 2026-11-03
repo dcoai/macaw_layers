@@ -17,12 +17,12 @@ defmodule Macaw.Layers.Theme.ThemeTest do
       series = Enum.map(1..10, &"series_#{&1}")
       assert Theme.slots(Theme.default()) == series ++ @fixed
       assert Theme.slots(Theme.dark()) == series ++ @fixed
-      assert Theme.slots(Theme.new(series: [~RGB"#000"])) == ["series_1" | @fixed]
+      assert Theme.slots(Theme.new!(series: [~RGB"#000"])) == ["series_1" | @fixed]
     end
 
     @tag verifies: "themes-slots-order"
     test "{:series, i} cycles over the palette" do
-      theme = Theme.new(series: [~RGB"#111", ~RGB"#222", ~RGB"#333"])
+      theme = Theme.new!(series: [~RGB"#111", ~RGB"#222", ~RGB"#333"])
       assert Theme.series_slot(theme, 1) == "series_1"
       assert Theme.series_slot(theme, 3) == "series_3"
       assert Theme.series_slot(theme, 4) == "series_1"
@@ -33,7 +33,7 @@ defmodule Macaw.Layers.Theme.ThemeTest do
 
     @tag verifies: "themes-slots-order"
     test "an unknown slot, or a series slot beyond the palette, is an ArgumentError" do
-      theme = Theme.new(series: [~RGB"#111", ~RGB"#222"])
+      theme = Theme.new!(series: [~RGB"#111", ~RGB"#222"])
       assert_raise ArgumentError, fn -> Theme.resolve(theme, :series_3, :literal) end
       assert_raise ArgumentError, fn -> Theme.resolve(theme, :series_0, :css) end
       assert_raise ArgumentError, fn -> Theme.resolve(theme, :accent, :css) end
@@ -96,56 +96,77 @@ defmodule Macaw.Layers.Theme.ThemeTest do
 
     @tag verifies: "themes-builtins-values"
     test "a host theme from new/1 that names none takes the light one, as any field" do
-      assert Theme.new(background: ~RGB"#000000").surface == Theme.default().surface
-      assert Theme.new(surface: ~RGB"#101010").surface === ~RGB"#101010"
+      assert Theme.new!(background: ~RGB"#000000").surface == Theme.default().surface
+      assert Theme.new!(surface: ~RGB"#101010").surface === ~RGB"#101010"
     end
   end
 
   describe "new/1 and merge/2" do
     @tag verifies: "themes-builtins-values"
     test "replace fields over the default or any theme" do
-      theme = Theme.new(font_family: "Inter, sans-serif", axis: ~RGB"#123456")
+      theme = Theme.new!(font_family: "Inter, sans-serif", axis: ~RGB"#123456")
       assert theme.name == "default"
       assert theme.font_family == "Inter, sans-serif"
       assert theme.series == Theme.default().series
-      assert Theme.merge(Theme.dark(), name: :night).name == "night"
-      assert Theme.merge(Theme.dark(), name: :night).background === ~RGB"#1b1e24"
+      assert Theme.merge!(Theme.dark(), name: :night).name == "night"
+      assert Theme.merge!(Theme.dark(), name: :night).background === ~RGB"#1b1e24"
     end
 
     @tag verifies: "themes-builtins-values"
-    test "an unknown field is a KeyError and an empty series an ArgumentError" do
-      assert_raise KeyError, fn -> Theme.new(accent: ~RGB"#fff") end
-      assert_raise ArgumentError, fn -> Theme.new(series: []) end
+    test "an unknown field and an empty series are faults, every one at once, and new!/1 raises there" do
+      assert Theme.new(accent: ~RGB"#fff") == {:error, [{[:accent], :unknown_key}]}
+      assert Theme.new(series: []) == {:error, [{[:series], {:type, :colors}}]}
+
+      assert Theme.new(accent: ~RGB"#fff", series: [], font_size: 0) ==
+               {:error,
+                [
+                  {[:accent], :unknown_key},
+                  {[:font_size], {:type, :pos_number}},
+                  {[:series], {:type, :colors}}
+                ]}
+
+      assert Theme.new("dark") == {:error, [{[], {:type, :keyword}}]}
+      assert Theme.merge(Theme.dark(), [:x]) == {:error, [{[], {:type, :keyword}}]}
+
+      assert_raise ArgumentError, ~r/the theme can't be built:\n  accent: is not a key/, fn ->
+        Theme.new!(accent: ~RGB"#fff")
+      end
+
+      assert_raise ArgumentError, ~r/the theme "house" can't be built:\n  series: must be/, fn ->
+        Theme.merge!(Theme.default(), name: :house, series: [])
+      end
     end
 
     @tag verifies: "themes-colors-terms"
-    test "a string is never a color: text in a color field raises, naming parse!/1 and ~RGB" do
-      message =
-        ~s(theme "default": axis "#555" is text, and a string is never a color: ) <>
-          ~s(read it with Macaw.Layers.Color.parse!/1, or write ~RGB"#555")
+    test "a string is never a color: text in a color field is a fault, naming parse/1 and ~RGB" do
+      assert Theme.new(axis: "#555") == {:error, [{[:axis], {:type, :color}}]}
 
-      assert_raise ArgumentError, message, fn -> Theme.new(axis: "#555") end
+      assert Theme.format({[:axis], {:type, :color}}) ==
+               ~s|axis: must be a literal color, and text never is one: read it with | <>
+                 ~s|Macaw.Layers.Color.parse/1, or write ~RGB"..."|
 
-      for fields <- [
-            [series: [~RGB"#111", "#222"]],
-            [text: "currentColor"],
-            [background: "white"],
-            [colors: %{brand: "#123456"}],
-            [colors: %{brand: %{500 => "#d62728"}}],
-            [ramps: %{thermal: ["#0e68ad", ~RGB"#e8e8e8", ~RGB"#c02e31"]}],
-            [styles: %{grid: %{stroke: %{type: :solid, color: "#d0d0d0"}}}]
+      for {fields, path} <- [
+            {[series: [~RGB"#111", "#222"]], [:series, 1]},
+            {[text: "currentColor"], [:text]},
+            {[background: "white"], [:background]}
+          ],
+          do: assert(Theme.new(fields) == {:error, [{path, {:type, :color}}]})
+
+      # Text in an entry, a pinned step, a ramp anchor or a paint is its contract's fault,
+      # naming the edges that read text.
+      for {fields, path} <- [
+            {[colors: %{brand: "#123456"}], [:colors, "brand"]},
+            {[colors: %{brand: %{500 => "#d62728"}}], [:colors, "brand"]},
+            {[ramps: %{thermal: ["#0e68ad", ~RGB"#e8e8e8", ~RGB"#c02e31"]}], [:ramps, "thermal"]},
+            {[styles: %{grid: %{stroke: %{type: :solid, color: "#d0d0d0"}}}], [:styles, "grid"]}
           ] do
-        assert_raise ArgumentError,
-                     ~r/is text, and a string is never a color.*parse!\/1.*~RGB/,
-                     fn ->
-                       Theme.new(fields)
-                     end
+        assert {:error, [{^path, {:contract, message}}]} = Theme.new(fields)
+        assert message =~ ~r/is text, and a string is never a color.*parse!\/1.*~RGB/
       end
 
       # A struct of the shape but not canonical is no literal either.
-      assert_raise ArgumentError, ~r/axis %Macaw.Layers.Color\{.*\} is not a color/, fn ->
-        Theme.new(axis: %Color{r: 85, g: 85, b: 85, opacity: 1})
-      end
+      assert Theme.new(axis: %Color{r: 85, g: 85, b: 85, opacity: 1}) ==
+               {:error, [{[:axis], {:type, :color}}]}
     end
   end
 
@@ -200,7 +221,7 @@ defmodule Macaw.Layers.Theme.ThemeTest do
 
     @tag verifies: "themes-ink-aa"
     test "text wins a tie, and a slot that holds no literal color is skipped" do
-      same = Theme.new(text: ~RGB"#ffffff", background: ~RGB"#ffffff")
+      same = Theme.new!(text: ~RGB"#ffffff", background: ~RGB"#ffffff")
       assert Theme.ink(same, ~RGB"#000000") === ~RGB"#ffffff"
 
       # A struct written by hand, the escape hatch, may hold text; new/1 refuses it.

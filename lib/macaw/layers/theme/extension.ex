@@ -69,59 +69,81 @@ defmodule Macaw.Layers.Theme.Extension do
   @groups [:state, :furniture, :modifier]
 
   @doc false
-  # The extensions, checked: each a module of this behavior whose names are its own. Raises
-  # `ArgumentError` naming the two that add one name, or the library's name an extension adds.
-  @spec check!([module()], [String.t()], [String.t()]) :: [module()]
-  def check!(extensions, library_styles, library_colors) when is_list(extensions) do
-    Enum.each(extensions, &Code.ensure_loaded!/1)
+  # The extensions, checked: each a module of this behavior whose names are its own. `:ok`,
+  # or every fault at `[:extensions, i | …]`, `i` the extension's index: a module that is
+  # no extension, `:not_an_extension`; a style in no group, `{:enum, groups}` at `[i,
+  # :styles, name]`; a color that is no color value, at `[i, :colors, name]`; words of the
+  # wrong shape, `{:type, :words}` at `[i, :words]`; a name given both as its atom and its
+  # string, `{:duplicate, :name}`; a library name added, `:library_name`; a name two
+  # extensions add, `{:added_by, other}` at the later; a style type that is no fragment
+  # type, `{:type, :fragment_type}` at `[i, :style_type]`; and two style types,
+  # `{:style_types, [a, b]}` at `[:extensions]`.
+  @spec check(term(), [String.t()], [String.t()]) :: :ok | {:error, [Macaw.Layers.Fault.t(), ...]}
+  def check(extensions, library_styles, library_colors) when is_list(extensions) do
+    indexed = Enum.with_index(extensions)
 
-    for ext <- extensions, {name, {group, _entry}} <- names(ext, :styles), group not in @groups do
-      raise ArgumentError,
-            "extension #{inspect(ext.name())}: style #{inspect(name)} names the group " <>
-              "#{inspect(group)}; an extension's style is a #{Enum.map_join(@groups, ", ", &inspect/1)}"
+    case for({ext, i} <- indexed, not extension?(ext), do: {[:extensions, i], :not_an_extension}) do
+      [] ->
+        faults =
+          Enum.flat_map(indexed, &own_faults/1) ++
+            owners(indexed, :styles, library_styles) ++
+            owners(indexed, :colors, library_colors) ++ style_types(indexed)
+
+        if faults == [], do: :ok, else: {:error, Macaw.Layers.Fault.sort(faults)}
+
+      faults ->
+        {:error, faults}
     end
+  end
 
-    for ext <- extensions, {name, value} <- names(ext, :colors), not color?(value) do
-      raise ArgumentError,
-            "extension #{inspect(ext.name())}: color #{inspect(name)} " <>
-              if(is_binary(value),
-                do: Macaw.Layers.Color.Typed.text_hint(value),
-                else: "is not a color value, got #{inspect(value)}"
-              )
-    end
+  def check(_other, _library_styles, _library_colors),
+    do: {:error, [{[:extensions], {:type, :list}}]}
 
-    for ext <- extensions, not words?(own_words(ext)) do
-      raise ArgumentError,
-            "extension #{inspect(ext.name())}: words/0 is %{keys: [atom], atoms: [atom]}, " <>
-              "got #{inspect(own_words(ext))}"
-    end
+  defp extension?(ext),
+    do:
+      is_atom(ext) and Code.ensure_loaded?(ext) and
+        Enum.all?([name: 0, styles: 0, colors: 0], fn {f, a} -> Callback.exported?(ext, f, a) end)
 
-    owners(extensions, :styles, library_styles)
-    owners(extensions, :colors, library_colors)
-    style_type!(extensions)
-    extensions
+  # An extension's own faults: its names, their groups and colors, and its words.
+  defp own_faults({ext, i}) do
+    at = [:extensions, i]
+
+    duplicates =
+      for kind <- [:styles, :colors],
+          {:duplicate, name} <- [raw_names(ext, kind)],
+          do: {at ++ [kind, name], {:duplicate, :name}}
+
+    groups =
+      for {name, entry} <- names(ext, :styles),
+          not match?({group, _entry} when group in @groups, entry),
+          do: {at ++ [:styles, name], {:enum, @groups}}
+
+    colors =
+      for {name, value} <- names(ext, :colors), not color?(value) do
+        {at ++ [:colors, name],
+         if(is_binary(value), do: :color_text, else: {:type, :color_value})}
+      end
+
+    words = if words?(own_words(ext)), do: [], else: [{at ++ [:words], {:type, :words}}]
+    duplicates ++ groups ++ colors ++ words
   end
 
   # At most one extension gives the style type, and it is a fragment type.
-  defp style_type!(extensions) do
-    case Enum.filter(extensions, &Callback.exported?(&1, :style_type, 0)) do
+  defp style_types(indexed) do
+    case Enum.filter(indexed, fn {ext, _i} -> Callback.exported?(ext, :style_type, 0) end) do
       [] ->
-        :ok
+        []
 
-      [ext] ->
+      [{ext, i}] ->
         type = ext.style_type()
 
-        if not (is_atom(type) and Callback.exported?(type, :root, 0) and
-                  Callback.exported?(type, :key, 2)) do
-          raise ArgumentError,
-                "extension #{inspect(ext.name())}: style_type/0 is a fragment type " <>
-                  "(Macaw.Layers.Fragment), got #{inspect(type)}"
-        end
+        if is_atom(type) and Callback.exported?(type, :root, 0) and
+             Callback.exported?(type, :key, 2),
+           do: [],
+           else: [{[:extensions, i, :style_type], {:type, :fragment_type}}]
 
-      [a, b | _] ->
-        raise ArgumentError,
-              "extensions #{inspect(a.name())} and #{inspect(b.name())} both give a " <>
-                "style type; a theme stacks its palette with one"
+      [{a, _}, {b, _} | _] ->
+        [{[:extensions], {:style_types, [a.name(), b.name()]}}]
     end
   end
 
@@ -140,32 +162,28 @@ defmodule Macaw.Layers.Theme.Extension do
 
   defp color?(value), do: Macaw.Layers.Color.value?(value)
 
-  defp owners(extensions, kind, library) do
-    Enum.reduce(extensions, %{}, fn ext, seen ->
-      ext
-      |> names(kind)
-      |> Map.keys()
-      |> Enum.reduce(seen, fn name, seen ->
-        cond do
-          name in library ->
-            raise ArgumentError,
-                  "extension #{inspect(ext.name())} adds the #{singular(kind)} #{inspect(name)}, " <>
-                    "which the library already names"
+  # A name of `kind` is the library's or one extension's: a library name added, and a name
+  # an earlier extension added, are each a fault at the later.
+  defp owners(indexed, kind, library) do
+    {_seen, faults} =
+      Enum.reduce(indexed, {%{}, []}, fn {ext, i}, acc ->
+        ext
+        |> names(kind)
+        |> Map.keys()
+        |> Enum.sort()
+        |> Enum.reduce(acc, fn name, {seen, faults} ->
+          at = [:extensions, i, kind, name]
 
-          Map.has_key?(seen, name) ->
-            raise ArgumentError,
-                  "extensions #{inspect(seen[name].name())} and #{inspect(ext.name())} both add " <>
-                    "the #{singular(kind)} #{inspect(name)}"
-
-          true ->
-            Map.put(seen, name, ext)
-        end
+          cond do
+            name in library -> {seen, faults ++ [{at, :library_name}]}
+            Map.has_key?(seen, name) -> {seen, faults ++ [{at, {:added_by, seen[name].name()}}]}
+            true -> {Map.put(seen, name, ext), faults}
+          end
+        end)
       end)
-    end)
-  end
 
-  defp singular(:styles), do: "style"
-  defp singular(:colors), do: "color"
+    faults
+  end
 
   @doc false
   # Every style the extensions add, `name => {group, entry}`, each name a string and each
@@ -214,23 +232,27 @@ defmodule Macaw.Layers.Theme.Extension do
   defp style_entry({group, entry}), do: {group, Names.entry(:styles, entry)}
   defp style_entry(other), do: other
 
-  # An extension's names, read as a theme holds them, by the theme's one normalization; a
-  # name given both ways in one map raises naming the extension.
+  # An extension's names, read as a theme holds them, by the theme's one normalization. A
+  # name given both ways in one map is `check/3`'s fault; read here, the string's entry is
+  # the name's, so this answers for any extension.
   defp names(ext, kind) do
-    entry =
-      case kind do
-        :styles -> &style_entry/1
-        :colors -> &Names.entry(:colors, &1)
-      end
-
-    case Names.name_map(apply(ext, kind, []), entry) do
-      {:ok, names} ->
+    case raw_names(ext, kind) do
+      {:ok, names} when is_map(names) ->
         names
 
-      {:duplicate, name} ->
-        raise ArgumentError,
-              "extension #{inspect(ext.name())}: #{kind} gives #{inspect(name)} both as an " <>
-                "atom and as a string; a theme's names are strings, so the two are one name"
+      {:ok, _not_a_map} ->
+        %{}
+
+      {:duplicate, _name} ->
+        ext
+        |> apply(kind, [])
+        |> Enum.sort_by(fn {name, _entry} -> is_binary(name) end)
+        |> Map.new(fn {name, value} -> {Names.name(name), entry(kind).(value)} end)
     end
   end
+
+  defp raw_names(ext, kind), do: Names.name_map(apply(ext, kind, []), entry(kind))
+
+  defp entry(:styles), do: &style_entry/1
+  defp entry(:colors), do: &Names.entry(:colors, &1)
 end

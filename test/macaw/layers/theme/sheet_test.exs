@@ -38,7 +38,7 @@ defmodule Macaw.Layers.Theme.SheetTest do
   @tag verifies: "themes-sheet-rules"
   test "a host theme's own names and pinned steps are declared, its class its name" do
     house =
-      Theme.new(
+      Theme.new!(
         name: :house_brand,
         colors: %{brand: ~RGB"#123456", red: %{500 => ~RGB"#d62728", 100 => ~RGB"#fde8e8"}}
       )

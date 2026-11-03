@@ -76,7 +76,7 @@ defmodule Macaw.Layers.Theme.RulesTest do
   describe "extensions (spec/04 §3.4)" do
     @tag verifies: "themes-extensions-registered"
     test "a registered extension's names join the palette and the table, after the library's, with their defaults" do
-      theme = Theme.new(extensions: [Marks])
+      theme = Theme.new!(extensions: [Marks])
 
       # An extension's names are strings in the theme, as the library's are (spec/04 §2.1).
       assert Enum.take(Theme.style_names(theme), -3) == ["flash", "lane", "wide"]
@@ -97,7 +97,7 @@ defmodule Macaw.Layers.Theme.RulesTest do
     @tag verifies: "themes-extensions-registered"
     test "a theme's own entry and color beat an extension's defaults, and travel through the document" do
       theme =
-        Theme.new(
+        Theme.new!(
           name: :house,
           extensions: [Marks],
           styles: %{lane: %{stroke: %{type: :solid, color: {:color, :axis}, width: 2}}},
@@ -123,65 +123,57 @@ defmodule Macaw.Layers.Theme.RulesTest do
 
     @tag verifies: "themes-extensions-registered"
     test "an unregistered name is a fault naming it: a palette name, and a color an entry paints with" do
-      assert_raise ArgumentError,
-                   ~r/style "lane" breaks its contract: is not a name of the palette/,
-                   fn ->
-                     Theme.new(styles: %{lane: %{opacity: 0.5}})
-                   end
+      assert contract([styles: %{lane: %{opacity: 0.5}}], [:styles, "lane"]) =~
+               "is not a name of the palette"
 
-      assert_raise ArgumentError, ~r/names "lane", not a color of the theme's color table/, fn ->
-        Theme.new(styles: %{hover: %{stroke: %{type: :solid, color: {:color, :lane}, width: 2}}})
-      end
+      assert contract(
+               [styles: %{hover: %{stroke: %{type: :solid, color: {:color, :lane}, width: 2}}}],
+               [:styles, "hover"]
+             ) =~ ~s(names "lane", not a color of the theme's color table)
     end
 
     @tag verifies: "themes-extensions-registered"
-    test "an extension's color is a color term: text raises naming the extension and the edges" do
-      assert_raise ArgumentError,
-                   ~s(extension "texted": color "lane" "#8a8f99" is text, and a string is never ) <>
-                     ~s(a color: read it with Macaw.Layers.Color.parse!/1, or write ~RGB"#8a8f99"),
-                   fn -> Theme.new(extensions: [Texted]) end
+    test "an extension's color is a color term: text is a fault at the extension's color" do
+      assert Theme.new(extensions: [Texted]) ==
+               {:error, [{[:extensions, 0, :colors, "lane"], :color_text}]}
+
+      assert Theme.format({[:extensions, 0, :colors, "lane"], :color_text}) =~
+               "extensions[0].colors.lane: is text, and a string is never a color"
     end
 
     @tag verifies: "themes-extensions-registered"
     test "an extension's names are held to their group's contracts, its defaults included" do
-      assert_raise ArgumentError,
-                   ~r/style "glow" breaks its contract: a state style must read without hue/,
-                   fn ->
-                     Theme.new(extensions: [Hued])
-                   end
+      assert contract([extensions: [Hued]], [:styles, "glow"]) =~
+               "a state style must read without hue"
 
-      assert_raise ArgumentError,
-                   ~r/style "heavy" breaks its contract: a modifier changes one thing/,
-                   fn ->
-                     Theme.new(extensions: [Lump])
-                   end
+      assert contract([extensions: [Lump]], [:styles, "heavy"]) =~ "a modifier changes one thing"
 
-      assert_raise ArgumentError,
-                   ~r/style "lane" breaks its contract: the grid must resolve a stroke/,
-                   fn ->
-                     Theme.new(extensions: [Marks], styles: %{lane: %{stroke: %{type: :none}}})
-                   end
+      assert contract(
+               [extensions: [Marks], styles: %{lane: %{stroke: %{type: :none}}}],
+               [:styles, "lane"]
+             ) =~ "the grid must resolve a stroke"
     end
 
     @tag verifies: "themes-extensions-registered"
-    test "two extensions adding one name, an extension adding a library name, or another group raise naming both" do
-      assert_raise ArgumentError,
-                   ~r/extensions "marks" and "dup" both add the style "lane"/,
-                   fn ->
-                     Theme.new(extensions: [Marks, Dup])
-                   end
+    test "two extensions adding one name, an extension adding a library name, or another group are faults naming them" do
+      assert Theme.new(extensions: [Marks, Dup]) ==
+               {:error, [{[:extensions, 1, :styles, "lane"], {:added_by, "marks"}}]}
 
-      assert_raise ArgumentError,
-                   ~r/extension "library" adds the style "hover", which the library already names/,
-                   fn ->
-                     Theme.new(extensions: [Library])
-                   end
+      assert Theme.new(extensions: [Library]) ==
+               {:error, [{[:extensions, 0, :styles, "hover"], :library_name}]}
 
-      assert_raise ArgumentError,
-                   ~r/extension "strayed": style "lost" names the group :mark/,
-                   fn ->
-                     Theme.new(extensions: [Strayed])
-                   end
+      assert Theme.new(extensions: [Strayed]) ==
+               {:error,
+                [{[:extensions, 0, :styles, "lost"], {:enum, [:state, :furniture, :modifier]}}]}
+
+      # A module that is no extension, and extensions that are no list.
+      assert Theme.new(extensions: [String, Marks]) ==
+               {:error, [{[:extensions, 0], :not_an_extension}]}
+
+      assert Theme.new(extensions: Marks) == {:error, [{[:extensions], {:type, :list}}]}
+
+      for reason <- [{:added_by, "marks"}, :library_name, :not_an_extension],
+          do: refute(Theme.format({[:extensions, 0], reason}) =~ "{")
     end
   end
 
@@ -281,7 +273,7 @@ defmodule Macaw.Layers.Theme.RulesTest do
           do: assert(Theme.floors(theme) == :ok)
 
       faint =
-        Theme.new(
+        Theme.new!(
           text: ~RGB"#999999",
           axis: ~RGB"#bbbbbb",
           series: [~RGB"#3b6fa8", ~RGB"#ffdd88"],
@@ -333,9 +325,11 @@ defmodule Macaw.Layers.Theme.RulesTest do
                Enum.take(Theme.slots(theme), 64) ++
                  ~w(axis grid text background surface) ++ Theme.role_names()
 
-      assert_raise ArgumentError, ~r/series: a theme holds at most 64 colors, got 65/, fn ->
-        Theme.new(series: colors ++ [~RGB"#000000"])
-      end
+      assert Theme.new(series: colors ++ [~RGB"#000000"]) ==
+               {:error, [{[:series], {:limit, :series, 64, 65}}]}
+
+      assert Theme.format({[:series], {:limit, :series, 64, 65}}) ==
+               "series: holds 65 colors; a theme holds at most 64"
     end
 
     @tag verifies: "themes-document-forms"
@@ -350,10 +344,10 @@ defmodule Macaw.Layers.Theme.RulesTest do
   describe "precedence (spec/04 §3.3)" do
     @tag verifies: "themes-precedence-layers"
     test "a theme's entry or color beats the default's, the default's the CSS name's" do
-      assert Theme.style(Theme.new(styles: %{muted: %{opacity: 0.4}}), :muted) == %{opacity: 0.4}
+      assert Theme.style(Theme.new!(styles: %{muted: %{opacity: 0.4}}), :muted) == %{opacity: 0.4}
       assert Theme.style(%{Theme.default() | styles: %{}}, :muted) == %{opacity: 0.25}
 
-      assert Theme.resolve(Theme.new(colors: %{red: ~RGB"#aa0000"}), :red, :literal) ===
+      assert Theme.resolve(Theme.new!(colors: %{red: ~RGB"#aa0000"}), :red, :literal) ===
                ~RGB"#aa0000"
 
       assert Theme.resolve(Theme.default(), :red, :literal) === ~RGB"#c23238"
@@ -397,7 +391,7 @@ defmodule Macaw.Layers.Theme.RulesTest do
       }
 
       expected =
-        Theme.merge(Theme.default(),
+        Theme.merge!(Theme.default(),
           name: :house,
           axis: ~RGB"#555555",
           colors: %{brand: ~RGB"#123456"},
@@ -413,5 +407,15 @@ defmodule Macaw.Layers.Theme.RulesTest do
   defp resolved(value, theme, mode) do
     {:ok, resolved} = Macaw.Layers.Color.resolve(value, theme, mode)
     resolved
+  end
+
+  # The contract message new/1 gives at `path`: every contract broken is a fault there.
+  defp contract(fields, path) do
+    assert {:error, faults} = Theme.new(fields)
+
+    assert [message | _] = for({^path, {:contract, message}} <- faults, do: message),
+           inspect(faults)
+
+    message
   end
 end

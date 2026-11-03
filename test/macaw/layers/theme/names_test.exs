@@ -42,7 +42,7 @@ defmodule Macaw.Layers.Theme.NamesTest do
   describe "a host's name spelled like the library's is that name (macaw#181)" do
     @tag verifies: "themes-names-strings"
     test "a host's \"info\" color is the info the theme draws with" do
-      theme = Theme.new(colors: %{"info" => @blue})
+      theme = Theme.new!(colors: %{"info" => @blue})
 
       assert theme.colors["info"] === @blue
       refute Map.has_key?(theme.colors, :info)
@@ -54,7 +54,7 @@ defmodule Macaw.Layers.Theme.NamesTest do
 
     @tag verifies: "themes-names-strings"
     test "a host's \"status\" ramp is the status ramp, and its roles follow" do
-      theme = Theme.new(ramps: %{"status" => @status})
+      theme = Theme.new!(ramps: %{"status" => @status})
 
       assert theme.ramps["status"] == @status
       assert Theme.ramp(theme, :status, 0) === hd(@status)
@@ -65,7 +65,7 @@ defmodule Macaw.Layers.Theme.NamesTest do
 
     @tag verifies: "themes-names-strings"
     test "a host's \"muted\" style is the muted style" do
-      theme = Theme.new(styles: %{"muted" => %{opacity: 0.4}})
+      theme = Theme.new!(styles: %{"muted" => %{opacity: 0.4}})
 
       assert theme.styles["muted"] == %{opacity: 0.4}
       assert Theme.style(theme, :muted) == %{opacity: 0.4}
@@ -73,29 +73,27 @@ defmodule Macaw.Layers.Theme.NamesTest do
     end
 
     @tag verifies: "themes-names-strings"
-    test "one name given both as its atom and as its string in one map raises" do
+    test "one name given both as its atom and as its string in one map is a fault at it" do
       for {field, both} <- [
             colors: %{:info => @blue, "info" => @blue},
             ramps: %{:status => @status, "status" => @status},
             styles: %{:muted => %{opacity: 0.4}, "muted" => %{opacity: 0.3}},
             defaults: %{:line => %{width: 1}, "line" => %{width: 2}}
           ] do
-        message =
-          assert_raise(ArgumentError, fn -> Theme.new([{:name, :house}, {field, both}]) end).message
+        name = both |> Map.keys() |> Enum.find(&is_binary/1)
 
-        assert message ==
-                 ~s(theme "house": #{field} gives "#{both |> Map.keys() |> Enum.find(&is_binary/1)}" ) <>
-                   "both as an atom and as a string; a theme's names are strings, so the two " <>
-                   "are one name: give it once"
+        assert Theme.new([{:name, :house}, {field, both}]) ==
+                 {:error, [{[field, name], {:duplicate, :name}}]}
       end
 
-      assert_raise ArgumentError, ~r/theme "default": colors gives "info" both/, fn ->
-        Theme.merge(Theme.default(), colors: %{:info => @blue, "info" => @blue})
-      end
+      assert Theme.merge(Theme.default(), colors: %{:info => @blue, "info" => @blue}) ==
+               {:error, [{[:colors, "info"], {:duplicate, :name}}]}
 
-      assert_raise ArgumentError, ~r/extension "twice": colors gives "lane" both/, fn ->
-        Theme.new(extensions: [Twice])
-      end
+      assert Theme.format({[:colors, "info"], {:duplicate, :name}}) ==
+               "colors.info: is given both as an atom and as a string: give it once"
+
+      assert Theme.new(extensions: [Twice]) ==
+               {:error, [{[:extensions, 0, :colors, "lane"], {:duplicate, :name}}]}
     end
   end
 
@@ -105,7 +103,7 @@ defmodule Macaw.Layers.Theme.NamesTest do
     @tag verifies: "themes-names-strings"
     test "anchors, entries, pinned steps, paints and defaults" do
       theme =
-        Theme.new(
+        Theme.new!(
           colors: %{
             brand: @blue,
             accent: {:lighten, {:color, :brand}, 0.2},
@@ -142,7 +140,7 @@ defmodule Macaw.Layers.Theme.NamesTest do
     @tag verifies: "themes-document-forms"
     test "a ramp anchor {:color, :brand} round-trips through JSON as {:color, \"brand\"}, both ways" do
       theme =
-        Theme.new(
+        Theme.new!(
           name: :house,
           colors: %{brand: @blue},
           ramps: %{sequential: [~RGB"#e9f2fc", {:color, :brand}, ~RGB"#004580"]}
@@ -254,13 +252,13 @@ defmodule Macaw.Layers.Theme.NamesTest do
   @tag verifies: "themes-names-strings"
   property "every name a theme holds is a string, one key per spelling, atom and string agreeing" do
     check all(input <- input(), max_runs: 60) do
-      theme = Theme.new(Map.to_list(input))
+      theme = Theme.new!(Map.to_list(input))
 
       for field <- [:ramps, :colors, :styles],
           do: assert(theme |> Map.fetch!(field) |> Map.keys() |> Enum.all?(&is_binary/1))
 
       # Atom input and string input build one theme.
-      assert Theme.new(Map.to_list(strings(input))) == theme
+      assert Theme.new!(Map.to_list(strings(input))) == theme
 
       # The ramp anchor's name, however spelled, is held as a string.
       assert {:color, anchor} = Enum.at(theme.ramps["sequential"], 1)
@@ -294,14 +292,14 @@ defmodule Macaw.Layers.Theme.NamesTest do
   describe "a theme's own name and its counterparts are strings (#16)" do
     @tag verifies: "themes-names-own"
     test "new(name: :house) and new(name: \"house\") are one theme" do
-      assert Theme.new(name: :house) == Theme.new(name: "house")
-      assert Theme.new(name: :house).name == "house"
-      assert Theme.new(name: :default) == Theme.new(name: "default")
-      assert Theme.new(dark: :dark) == Theme.new(dark: "dark")
-      assert Theme.new(dark: :dark).dark == "dark"
-      assert Theme.merge(Theme.dark(), name: :night) == Theme.merge(Theme.dark(), name: "night")
-      assert Sheet.rule(Theme.new(name: :house)) == Sheet.rule(Theme.new(name: "house"))
-      assert Sheet.rule(Theme.new(name: "house")) =~ ~r/\A\.mw-theme-house \{/
+      assert Theme.new!(name: :house) == Theme.new!(name: "house")
+      assert Theme.new!(name: :house).name == "house"
+      assert Theme.new!(name: :default) == Theme.new!(name: "default")
+      assert Theme.new!(dark: :dark) == Theme.new!(dark: "dark")
+      assert Theme.new!(dark: :dark).dark == "dark"
+      assert Theme.merge!(Theme.dark(), name: :night) == Theme.merge!(Theme.dark(), name: "night")
+      assert Sheet.rule(Theme.new!(name: :house)) == Sheet.rule(Theme.new!(name: "house"))
+      assert Sheet.rule(Theme.new!(name: "house")) =~ ~r/\A\.mw-theme-house \{/
     end
 
     @tag verifies: "themes-names-own"
@@ -329,7 +327,7 @@ defmodule Macaw.Layers.Theme.NamesTest do
 
     @tag verifies: "themes-names-own"
     test "a theme document naming dark: \"dark\" resolves; a version 1 $atom name migrates to its string" do
-      house = Theme.new(name: :house, dark: :dark)
+      house = Theme.new!(name: :house, dark: :dark)
 
       assert Document.from_map(%{theme: %{name: "house", dark: "dark"}}) == {:ok, house}
       assert Document.from_map(%{theme: %{name: :house, dark: :dark}}) == {:ok, house}
@@ -362,7 +360,7 @@ defmodule Macaw.Layers.Theme.NamesTest do
     @tag verifies: "themes-words-given"
     test "a style's and a default's words outside the library's vocabulary survive new/1" do
       theme =
-        Theme.new(
+        Theme.new!(
           styles: %{hover: %{stroke: %{width: 2}, curve: %{type: :monotone_x}}},
           defaults: %{font: %{line_height: 1.2}, text: %{anchor: :middle}}
         )
@@ -375,7 +373,7 @@ defmodule Macaw.Layers.Theme.NamesTest do
     @tag verifies: "themes-extension-words"
     test "JSON with the extension's words reads them back; without them, the word is refused" do
       theme =
-        Theme.new(
+        Theme.new!(
           name: :house,
           extensions: [Curves],
           styles: %{

@@ -27,7 +27,7 @@ defmodule Macaw.Layers.Theme.ColorsTest do
 
   @tag verifies: "themes-color-table-lookup"
   test "a theme changes a value and adds names; a name in no part of the table is a fault" do
-    theme = Theme.new(name: :house, colors: %{red: ~RGB"#e00000", brand: ~RGB"#123456"})
+    theme = Theme.new!(name: :house, colors: %{red: ~RGB"#e00000", brand: ~RGB"#123456"})
     assert resolved(color(:red), theme, :literal) === ~RGB"#e00000"
     assert resolved(color(:brand), theme, :css) == "var(--mw-brand, #123456)"
     assert "brand" in Theme.color_names(theme)
@@ -48,7 +48,7 @@ defmodule Macaw.Layers.Theme.ColorsTest do
   # spelling (spec/04 §2.2), so "red" is one.
   @tag verifies: "themes-color-table-lookup"
   test "color_name?/2 answers exactly color_names/1's membership" do
-    house = Theme.new(name: :house, colors: %{brand: ~RGB"#123456"})
+    house = Theme.new!(name: :house, colors: %{brand: ~RGB"#123456"})
 
     for theme <- [house | Enum.map([:default, :dark, :color_safe, :print], &Theme.builtin/1)] do
       names = Theme.color_names(theme)
@@ -65,7 +65,7 @@ defmodule Macaw.Layers.Theme.ColorsTest do
 
   @tag verifies: "themes-color-table-lookup"
   test "an entry may be a color value that resolves through the same table" do
-    theme = Theme.new(colors: %{accent: color(:red), wash: color(:red) |> Color.intensity(0.5)})
+    theme = Theme.new!(colors: %{accent: color(:red), wash: color(:red) |> Color.intensity(0.5)})
     assert resolved(color(:accent), theme, :css) == "var(--mw-accent, #c23238)"
     assert resolved(color(:wash), theme, :literal) === ~RGB"#c2323880"
   end
@@ -97,23 +97,23 @@ defmodule Macaw.Layers.Theme.ColorsTest do
 
     @tag verifies: "themes-resolve-modes"
     test "the status roles are their ramp positions, and follow the ramp" do
-      theme = Theme.new(ramps: %{status: [~RGB"#5996d6", ~RGB"#cd6012", ~RGB"#b92931"]})
+      theme = Theme.new!(ramps: %{status: [~RGB"#5996d6", ~RGB"#cd6012", ~RGB"#b92931"]})
       assert Theme.resolve(theme, :bad, :literal) === ~RGB"#b92931"
       assert Theme.resolve(theme, {:ramp, :status, 1}, :css) == "var(--mw-bad, #b92931)"
     end
 
     @tag verifies: "themes-resolve-modes"
     test "a theme may set a role's color, which then stands apart from the ramp" do
-      theme = Theme.new(colors: %{bad: ~RGB"#d55e00"})
+      theme = Theme.new!(colors: %{bad: ~RGB"#d55e00"})
       assert Theme.resolve(theme, :bad, :css) == "var(--mw-bad, #d55e00)"
       assert Theme.resolve(theme, {:ramp, :status, 1}, :css) == "#c23238"
     end
 
     @tag verifies: "themes-color-table-lookup"
     test "roles: is read as colors" do
-      assert Theme.new(roles: %{info: ~RGB"#2255aa"}).colors["info"] === ~RGB"#2255aa"
+      assert Theme.new!(roles: %{info: ~RGB"#2255aa"}).colors["info"] === ~RGB"#2255aa"
 
-      assert Theme.new(roles: %{info: ~RGB"#2255aa"}, colors: %{info: ~RGB"#2266bb"}).colors[
+      assert Theme.new!(roles: %{info: ~RGB"#2255aa"}, colors: %{info: ~RGB"#2266bb"}).colors[
                "info"
              ] ==
                ~RGB"#2266bb"

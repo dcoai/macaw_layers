@@ -26,8 +26,14 @@ defmodule Macaw.Layers.Theme.PaletteTest do
 
   defp solid(color), do: %{type: :solid, color: color}
 
+  # The contract a theme's fields break, worded as the theme names it: new/1's
+  # first `{:contract, message}` fault, at `[:styles | :colors | :ramps, name]`: every
+  # contract broken is a fault now, the first the one it raised for.
   defp refusal(fields) do
-    assert_raise(ArgumentError, fn -> Theme.new([name: :house] ++ fields) end).message
+    assert {:error, [{[kind, name], {:contract, message}} | _]} =
+             Theme.new([name: :house] ++ fields)
+
+    ~s(theme "house": #{kind |> Atom.to_string() |> String.trim_trailing("s")} "#{name}" breaks its contract: #{message})
   end
 
   describe "the built-in themes" do
@@ -182,10 +188,10 @@ defmodule Macaw.Layers.Theme.PaletteTest do
 
     @tag verifies: "themes-palette-entries"
     test "new/1 and merge/2 merge styles key by key, as ramps and roles" do
-      theme = Theme.merge(Theme.dark(), styles: %{selected: %{stroke: %{width: 4}}})
+      theme = Theme.merge!(Theme.dark(), styles: %{selected: %{stroke: %{width: 4}}})
       assert Theme.style(theme, :selected) == %{stroke: %{width: 4}}
       assert Theme.style(theme, :hover) == Theme.style(Theme.dark(), :hover)
-      assert Theme.style(Theme.new(styles: [muted: %{opacity: 0.1}]), :muted) == %{opacity: 0.1}
+      assert Theme.style(Theme.new!(styles: [muted: %{opacity: 0.1}]), :muted) == %{opacity: 0.1}
     end
   end
 
@@ -193,17 +199,20 @@ defmodule Macaw.Layers.Theme.PaletteTest do
     @tag verifies: "themes-palette-contracts"
     test "a role style may paint in any color: a theme restyles a meaning" do
       vermilion =
-        Theme.new(colors: %{vermilion: ~RGB"#d55e00"}, styles: %{bad: %{fill: solid(:vermilion)}})
+        Theme.new!(
+          colors: %{vermilion: ~RGB"#d55e00"},
+          styles: %{bad: %{fill: solid(:vermilion)}}
+        )
 
       # A name is its string, the theme's own as the library's.
       assert vermilion.styles["bad"] == %{fill: solid("vermilion")}
 
-      assert Theme.new(
+      assert Theme.new!(
                styles: %{info: %{stroke: %{type: :solid, color: ~RGB"#3b6fa8", width: 2}}}
              ).styles["info"] ==
                %{stroke: %{type: :solid, color: ~RGB"#3b6fa8", width: 2}}
 
-      assert Theme.new(styles: %{neutral: %{stroke: %{width: 2}}}).styles["neutral"] == %{
+      assert Theme.new!(styles: %{neutral: %{stroke: %{width: 2}}}).styles["neutral"] == %{
                stroke: %{width: 2}
              }
     end
@@ -283,12 +292,12 @@ defmodule Macaw.Layers.Theme.PaletteTest do
             %{fill: %{opacity: 0.2}},
             %{stroke: %{dash: "2 2"}}
           ] do
-        assert Theme.new(styles: %{active: change}).styles["active"] == change
+        assert Theme.new!(styles: %{active: change}).styles["active"] == change
       end
 
       # A word outside the library's vocabulary is kept as given: the vocabulary is the
       # JSON reader's (spec/04 §2.1, §5), never new/1's.
-      assert Theme.new(styles: %{active: %{effect: %{type: :shadow}}}).styles["active"] ==
+      assert Theme.new!(styles: %{active: %{effect: %{type: :shadow}}}).styles["active"] ==
                %{effect: %{type: :shadow}}
     end
 
@@ -338,7 +347,7 @@ defmodule Macaw.Layers.Theme.PaletteTest do
       assert refusal(styles: %{axis: %{font: %{family: :font_family, size: :grid}}}) =~
                ~r/style "axis" .*got font.size: :grid/
 
-      assert Theme.new(styles: %{title: %{font: %{family: "Inter", size: 20}}}).styles["title"] ==
+      assert Theme.new!(styles: %{title: %{font: %{family: "Inter", size: 20}}}).styles["title"] ==
                %{font: %{family: "Inter", size: 20}}
     end
 
@@ -350,7 +359,7 @@ defmodule Macaw.Layers.Theme.PaletteTest do
 
       assert refusal(styles: %{grid: %{stroke: %{type: :none}}}) =~ "got stroke.color: :none"
 
-      assert Theme.new(styles: %{grid: %{stroke: %{type: :solid, color: :axis, width: 0.5}}}).styles[
+      assert Theme.new!(styles: %{grid: %{stroke: %{type: :solid, color: :axis, width: 0.5}}}).styles[
                "grid"
              ].stroke ==
                %{type: :solid, color: {:color, "axis"}, width: 0.5}
