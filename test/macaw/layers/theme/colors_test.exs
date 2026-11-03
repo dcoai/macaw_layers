@@ -22,7 +22,7 @@ defmodule Macaw.Layers.Theme.ColorsTest do
     assert resolved(color(:steelblue), Theme.default(), :css) ==
              "var(--mw-steelblue, #4682b4)"
 
-    assert Theme.css_name(:steelblue) == "--mw-steelblue"
+    assert css_name(:steelblue) == "--mw-steelblue"
   end
 
   @tag verifies: "themes-color-table-lookup"
@@ -73,7 +73,7 @@ defmodule Macaw.Layers.Theme.ColorsTest do
   @tag verifies: "themes-color-table-lookup"
   test "the furniture and the series are names of the table" do
     theme = Theme.default()
-    assert resolved(color(:text), theme, :css) == Theme.resolve(theme, :text, :css)
+    assert resolved(color(:text), theme, :css) == theme_resolved(theme, :text, :css)
     assert resolved(color(:series_3), theme, :css) == "var(--mw-series-3, #c8373b)"
   end
 
@@ -90,23 +90,23 @@ defmodule Macaw.Layers.Theme.ColorsTest do
       for {name, literals} <- expected,
           {role, literal} <- Enum.zip(Theme.role_names(), literals) do
         theme = Theme.builtin(name)
-        assert Theme.resolve(theme, role, :literal) === literal
-        assert Theme.resolve(theme, role, :css) == "var(--mw-#{role}, #{Color.to_css(literal)})"
+        assert theme_resolved(theme, role, :literal) === literal
+        assert theme_resolved(theme, role, :css) == "var(--mw-#{role}, #{Color.to_css(literal)})"
       end
     end
 
     @tag verifies: "themes-resolve-modes"
     test "the status roles are their ramp positions, and follow the ramp" do
       theme = Theme.new!(ramps: %{status: [~RGB"#5996d6", ~RGB"#cd6012", ~RGB"#b92931"]})
-      assert Theme.resolve(theme, :bad, :literal) === ~RGB"#b92931"
-      assert Theme.resolve(theme, {:ramp, :status, 1}, :css) == "var(--mw-bad, #b92931)"
+      assert theme_resolved(theme, :bad, :literal) === ~RGB"#b92931"
+      assert theme_resolved(theme, {:ramp, :status, 1}, :css) == "var(--mw-bad, #b92931)"
     end
 
     @tag verifies: "themes-resolve-modes"
     test "a theme may set a role's color, which then stands apart from the ramp" do
       theme = Theme.new!(colors: %{bad: ~RGB"#d55e00"})
-      assert Theme.resolve(theme, :bad, :css) == "var(--mw-bad, #d55e00)"
-      assert Theme.resolve(theme, {:ramp, :status, 1}, :css) == "#c23238"
+      assert theme_resolved(theme, :bad, :css) == "var(--mw-bad, #d55e00)"
+      assert theme_resolved(theme, {:ramp, :status, 1}, :css) == "#c23238"
     end
 
     @tag verifies: "themes-color-table-lookup"
@@ -123,6 +123,17 @@ defmodule Macaw.Layers.Theme.ColorsTest do
   # A color resolved against a theme, the value of `Color.resolve/3`'s `{:ok, resolved}`.
   defp resolved(value, theme, mode) do
     {:ok, resolved} = Macaw.Layers.Color.resolve(value, theme, mode)
+    resolved
+  end
+
+  # The value of a theme query that answers {:ok, value} (#36).
+  defp css_name(name) do
+    {:ok, property} = Theme.css_name(name)
+    property
+  end
+
+  defp theme_resolved(theme, slot, mode) do
+    {:ok, resolved} = Theme.resolve(theme, slot, mode)
     resolved
   end
 end

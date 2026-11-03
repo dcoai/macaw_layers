@@ -176,7 +176,7 @@ defmodule Macaw.Layers.Theme.TermsTest do
         colors = MapSet.new(Theme.color_names(theme) ++ Theme.color_slots(theme), &to_string/1)
 
         for {name, value} <- golden["literal"] do
-          got = Theme.resolve(theme, name, :literal)
+          got = theme_resolved(theme, name, :literal)
 
           if name in colors,
             do: assert(got === Color.parse!(value), "#{theme.name} #{name}"),
@@ -186,17 +186,17 @@ defmodule Macaw.Layers.Theme.TermsTest do
         # The CSS of a keyword the table takes from CSS itself is left out of the fixture,
         # each the same reference: its property and its literal.
         for {name, hex} <- golden["literal"], name in colors do
-          css = Map.get(golden["css"], name, "var(#{Theme.css_name(name)}, #{hex})")
-          assert Theme.resolve(theme, name, :css) == css, "#{theme.name} #{name}"
+          css = Map.get(golden["css"], name, "var(#{css_name(name)}, #{hex})")
+          assert theme_resolved(theme, name, :css) == css, "#{theme.name} #{name}"
         end
 
         for {ramp, hexes} <- golden["ramps"], {hex, i} <- Enum.with_index(hexes) do
           position = {:ramp, ramp, i / 20}
-          assert Theme.resolve(theme, position, :literal) === Color.parse!(hex)
+          assert theme_resolved(theme, position, :literal) === Color.parse!(hex)
         end
 
         for {hex, i} <- Enum.with_index(golden["series"], 1),
-            do: assert(Theme.resolve(theme, {:series, i}, :literal) === Color.parse!(hex))
+            do: assert(theme_resolved(theme, {:series, i}, :literal) === Color.parse!(hex))
       end
     end
 
@@ -214,7 +214,7 @@ defmodule Macaw.Layers.Theme.TermsTest do
 
     @tag verifies: "themes-colors-goldens"
     test "the stylesheet of the built-ins and the host theme is v0.2.4's, byte for byte" do
-      assert Sheet.stylesheet(themes(), auto: {Theme.default(), Theme.dark()}) ==
+      assert sheet_of(themes(), auto: {Theme.default(), Theme.dark()}) ==
                fixture("stylesheet.css")
     end
   end
@@ -340,5 +340,21 @@ defmodule Macaw.Layers.Theme.TermsTest do
         assert Document.from_map(Document.to_map(theme)) == {:ok, theme}
       end
     end
+  end
+
+  # The value of a theme query that answers {:ok, value} (#36).
+  defp css_name(name) do
+    {:ok, property} = Theme.css_name(name)
+    property
+  end
+
+  defp sheet_of(themes, opts \\ []) do
+    {:ok, css} = Sheet.stylesheet(themes, opts)
+    css
+  end
+
+  defp theme_resolved(theme, slot, mode) do
+    {:ok, resolved} = Theme.resolve(theme, slot, mode)
+    resolved
   end
 end

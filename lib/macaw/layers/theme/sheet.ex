@@ -32,52 +32,65 @@ defmodule Macaw.Layers.Theme.Sheet do
   @doc """
   The theme's rule: `.mw-theme-<name>` declaring every slot, then each of the theme's own
   colors that is not a slot and each step it pins other than 500, then the forced-colors
-  block. A theme name that is not lower-case words raises `ArgumentError`.
+  block: `{:ok, css}`. A theme `new/1` built has a name of lower-case words; one written by
+  hand whose name isn't is `{:type, :word}` at `[:name]`, so a sheet can never be broken
+  out of through a name.
 
-      iex> Macaw.Layers.Theme.Sheet.rule(Macaw.Layers.Theme.default()) |> String.split("\\n") |> Enum.take(2)
+      iex> {:ok, css} = Macaw.Layers.Theme.Sheet.rule(Macaw.Layers.Theme.default())
+      iex> css |> String.split("\\n") |> Enum.take(2)
       [".mw-theme-default {", "  --mw-series-1: #3b6fa8;"]
   """
-  @spec rule(Theme.t()) :: String.t()
+  @spec rule(Theme.t()) :: {:ok, String.t()} | {:error, [Macaw.Layers.Fault.t(), ...]}
   def rule(%Theme{} = theme) do
-    class = class(theme.name)
-    block(class, declarations(theme), "") <> forced(class)
+    with {:ok, class} <- class(theme.name),
+         do: {:ok, block(class, declarations(theme), "") <> forced(class)}
   end
 
   @doc """
   The rule `.mw-theme-auto`: `light`'s properties, and `dark`'s under
-  `@media (prefers-color-scheme: dark)`, then the forced-colors block.
+  `@media (prefers-color-scheme: dark)`, then the forced-colors block: `{:ok, css}`. It
+  names no theme, so it has no fault; the answer is a value as every sheet's is.
   """
-  @spec auto(Theme.t(), Theme.t()) :: String.t()
+  @spec auto(Theme.t(), Theme.t()) :: {:ok, String.t()}
   def auto(%Theme{} = light, %Theme{} = dark) do
     class = ".mw-theme-auto"
 
-    block(class, declarations(light), "") <>
-      "@media (prefers-color-scheme: dark) {\n" <>
-      block(class, declarations(dark), "  ") <> "}\n" <> forced(class)
+    {:ok,
+     block(class, declarations(light), "") <>
+       "@media (prefers-color-scheme: dark) {\n" <>
+       block(class, declarations(dark), "  ") <> "}\n" <> forced(class)}
   end
 
   @doc """
   The whole static sheet: one rule per theme, in order, then, with `auto: {light, dark}`,
-  the auto rule.
+  the auto rule: `{:ok, css}`, or every theme's fault at its index, `[i, :name]`.
   """
-  @spec stylesheet([Theme.t()], keyword()) :: String.t()
+  @spec stylesheet([Theme.t()], keyword()) ::
+          {:ok, String.t()} | {:error, [Macaw.Layers.Fault.t(), ...]}
   def stylesheet(themes, opts \\ []) when is_list(themes) do
-    rules = Enum.map_join(themes, "", &rule/1)
+    {rules, faults} =
+      themes
+      |> Enum.with_index()
+      |> Enum.map_reduce([], fn {theme, i}, faults ->
+        case rule(theme) do
+          {:ok, css} -> {css, faults}
+          {:error, own} -> {"", faults ++ for({path, reason} <- own, do: {[i | path], reason})}
+        end
+      end)
 
-    case Keyword.fetch(opts, :auto) do
-      {:ok, {light, dark}} -> rules <> auto(light, dark)
-      :error -> rules
-    end
+    auto =
+      case Keyword.fetch(opts, :auto) do
+        {:ok, {light, dark}} -> elem(auto(light, dark), 1)
+        :error -> ""
+      end
+
+    if faults == [], do: {:ok, Enum.join(rules) <> auto}, else: {:error, faults}
   end
 
   defp class(name) do
     if is_binary(name) and Table.word?(name),
-      do: ".mw-theme-" <> String.replace(name, "_", "-"),
-      else:
-        raise(
-          ArgumentError,
-          "a theme's class is its name in lower-case words, got #{inspect(name)}"
-        )
+      do: {:ok, ".mw-theme-" <> String.replace(name, "_", "-")},
+      else: {:error, [{[:name], {:type, :word}}]}
   end
 
   defp block(class, lines, indent),
@@ -87,7 +100,7 @@ defmodule Macaw.Layers.Theme.Sheet do
   defp forced(class) do
     lines =
       Enum.map_join(@forced, "", fn {slot, system} ->
-        "    #{Theme.css_name(slot)}: #{system};\n"
+        "    #{Table.css_property(Kernel.to_string(slot))}: #{system};\n"
       end)
 
     "@media (forced-colors: active) {\n  #{class} {\n" <> lines <> "  }\n}\n"
@@ -109,10 +122,16 @@ defmodule Macaw.Layers.Theme.Sheet do
     for name <- slots ++ own, line <- declaration(theme, name), do: line
   end
 
+  # A name the theme can't resolve (a struct written by hand) declares nothing.
   defp declaration(theme, name) do
-    {kind, value} = Table.value(theme, name)
-    property = Theme.css_name(name)
-    ["#{property}: #{Table.css_value(kind, value)};" | pinned(theme, name, property)]
+    case Table.value(theme, name) do
+      {:ok, {kind, value}} ->
+        property = Table.css_property(name)
+        ["#{property}: #{Table.css_value(kind, value)};" | pinned(theme, name, property)]
+
+      {:error, _reason} ->
+        []
+    end
   end
 
   defp pinned(theme, name, property) do

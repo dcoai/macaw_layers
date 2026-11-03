@@ -44,13 +44,13 @@ defmodule Macaw.Layers.Theme do
   ## Examples
 
       iex> Macaw.Layers.Theme.resolve(Macaw.Layers.Theme.default(), :axis, :css)
-      "var(--mw-axis, #666666)"
+      {:ok, "var(--mw-axis, #666666)"}
       iex> Macaw.Layers.Theme.resolve(Macaw.Layers.Theme.dark(), {:series, 11}, :literal)
-      %Macaw.Layers.Color{r: 127.0, g: 179.0, b: 230.0, opacity: 1.0}
+      {:ok, %Macaw.Layers.Color{r: 127.0, g: 179.0, b: 230.0, opacity: 1.0}}
       iex> Macaw.Layers.Theme.resolve(Macaw.Layers.Theme.default(), :warning, :css)
-      "var(--mw-warning, #bd7407)"
+      {:ok, "var(--mw-warning, #bd7407)"}
       iex> Macaw.Layers.Theme.resolve(Macaw.Layers.Theme.default(), {:ramp, :status, 0.5}, :css)
-      "var(--mw-warning, #bd7407)"
+      {:ok, "var(--mw-warning, #bd7407)"}
 
   Ported from visualize's `Visualize.Theme`.
   """
@@ -58,7 +58,6 @@ defmodule Macaw.Layers.Theme do
   import Macaw.Layers.Color, only: [sigil_RGB: 2]
 
   alias Macaw.Layers.{Color, Untrusted}
-  alias Macaw.Layers.Color.Typed
 
   alias Macaw.Layers.Theme.{
     Contract,
@@ -334,21 +333,19 @@ defmodule Macaw.Layers.Theme do
 
   @doc """
   A role's cue besides its hue: its glyph and its dash (`nil` for solid), so a status reads
-  without its hue. The role by its name, an atom read as its string. Raises
-  `ArgumentError` for anything but a role.
+  without its hue. The role by its name, an atom read as its string: `{:ok, cue}`, or
+  anything but a role as `{:enum, roles}` at `[:role]`.
 
       iex> Macaw.Layers.Theme.cue(:warning)
-      %{glyph: :triangle, dash: "6 3"}
+      {:ok, %{glyph: :triangle, dash: "6 3"}}
   """
-  @spec cue(String.t() | atom()) :: %{glyph: atom(), dash: String.t() | nil}
+  @spec cue(String.t() | atom()) ::
+          {:ok, %{glyph: atom(), dash: String.t() | nil}}
+          | {:error, [Macaw.Layers.Fault.t(), ...]}
   def cue(role) do
     case Map.fetch(@cues, Names.name(role)) do
-      {:ok, cue} ->
-        cue
-
-      :error ->
-        raise ArgumentError,
-              "a cue is a role's, one of #{inspect(@role_slots)}; got: #{inspect(role)}"
+      {:ok, cue} -> {:ok, cue}
+      :error -> {:error, [{[:role], {:enum, @role_slots}}]}
     end
   end
 
@@ -359,43 +356,42 @@ defmodule Macaw.Layers.Theme do
   color.
 
       iex> Macaw.Layers.Theme.ramp(Macaw.Layers.Theme.default(), :thermal, 0.25)
-      %Macaw.Layers.Color{r: 141.0, g: 165.0, b: 203.0, opacity: 1.0}
+      {:ok, %Macaw.Layers.Color{r: 141.0, g: 165.0, b: 203.0, opacity: 1.0}}
+
+  The faults: a ramp the theme doesn't have, `{:unknown_ramp, name}` at `[:name]`; a
+  position that is no number, `{:type, :number}` at `[:t]`; and a ramp whose anchors are not
+  all literal colors (a theme built by hand), `{:unresolved_ramp, name}` at `[:name]`.
   """
-  @spec ramp(t(), ramp_name(), number()) :: Color.t()
-  def ramp(%__MODULE__{} = theme, name, t) when is_number(t) do
+  @spec ramp(t(), ramp_name(), number()) ::
+          {:ok, Color.t()} | {:error, [Macaw.Layers.Fault.t(), ...]}
+  def ramp(%__MODULE__{} = theme, name, t) do
     name = Names.name(name)
-    anchors = Table.anchors(theme, name)
+    anchors = if is_binary(name), do: Table.anchors(theme, name)
+
+    faults =
+      cond do
+        anchors == nil -> [{[:name], {:unknown_ramp, Kernel.to_string(inspect_name(name))}}]
+        not Enum.all?(anchors, &Color.literal?/1) -> [{[:name], {:unresolved_ramp, name}}]
+        true -> []
+      end ++ if(is_number(t), do: [], else: [{[:t], {:type, :number}}])
+
+    if faults == [], do: {:ok, along(anchors, t)}, else: {:error, faults}
+  end
+
+  defp inspect_name(name) when is_binary(name), do: name
+  defp inspect_name(name), do: inspect(name)
+
+  # The literal at `t` along literal anchors spread evenly over `0..1`, `t` clamped.
+  defp along(anchors, t) do
     n = length(anchors) - 1
     position = (t |> max(0) |> min(1)) * n
     i = min(trunc(position), n - 1)
     u = position - i
 
-    if u == 0 do
-      anchor!(name, Enum.at(anchors, i))
-    else
-      Color.interpolate_lab(
-        anchor!(name, Enum.at(anchors, i)),
-        anchor!(name, Enum.at(anchors, i + 1)),
-        u
-      )
-    end
+    if u == 0,
+      do: Enum.at(anchors, i),
+      else: Color.interpolate_lab(Enum.at(anchors, i), Enum.at(anchors, i + 1), u)
   end
-
-  def ramp(%__MODULE__{}, name, t),
-    do:
-      raise(
-        ArgumentError,
-        "ramp #{inspect(name)}: a position is a number in 0..1, got #{inspect(t)}"
-      )
-
-  defp anchor!(name, anchor) do
-    if Color.literal?(anchor),
-      do: anchor,
-      else: raise(ArgumentError, "ramp #{inspect(name)}: anchor #{not_color(anchor)}")
-  end
-
-  defp not_color(text) when is_binary(text), do: Typed.text_hint(text)
-  defp not_color(other), do: "#{inspect(other)} is not a color"
 
   # -- the style palette (§2.4) ------------------------------------------------------------
 
@@ -403,14 +399,16 @@ defmodule Macaw.Layers.Theme do
   The palette entry `name` as one style node in its parts: the theme's own, the default
   theme's entry whole where the theme lacks it, or an extension's default. `{:style, i}`
   cycles over the style series; in a role's entry `:cue` becomes the role's dash and glyph,
-  a solid dash leaving the key out. Any other name raises `ArgumentError`.
+  a solid dash leaving the key out. `{:ok, style}`, or a name not of the palette as
+  `{:unknown_style, name}` at `[]`, and anything that is neither a name nor `{:style, i}`,
+  `i` a positive integer, as `{:type, :style_name}`.
 
       iex> Macaw.Layers.Theme.style(Macaw.Layers.Theme.default(), :warning)
-      %{fill: %{type: :solid, color: {:color, "warning"}}, stroke: %{type: :solid, color: {:color, "warning"}, dash: "6 3"}, marker: %{shape: :triangle}}
+      {:ok, %{fill: %{type: :solid, color: {:color, "warning"}}, stroke: %{type: :solid, color: {:color, "warning"}, dash: "6 3"}, marker: %{shape: :triangle}}}
       iex> Macaw.Layers.Theme.style(Macaw.Layers.Theme.default(), :muted)
-      %{opacity: 0.25}
+      {:ok, %{opacity: 0.25}}
   """
-  @spec style(t(), style_name()) :: map()
+  @spec style(t(), style_name()) :: {:ok, map()} | {:error, [Macaw.Layers.Fault.t(), ...]}
   def style(%__MODULE__{} = theme, {:style, i}) when is_integer(i) and i >= 1 do
     series = theme |> own_styles() |> Palette.series()
     style(theme, Enum.at(series, rem(i - 1, length(series))))
@@ -420,20 +418,12 @@ defmodule Macaw.Layers.Theme do
     do: style(theme, Names.name(name))
 
   def style(%__MODULE__{} = theme, name) when is_binary(name) do
-    if name not in style_names(theme) do
-      raise ArgumentError,
-            "unknown palette style #{inspect(name)} of theme #{inspect(theme.name)}; see " <>
-              "Macaw.Layers.Theme.style_names/1"
-    end
-
-    cued(name, composed(theme, name))
+    if name in style_names(theme),
+      do: {:ok, cued(name, composed(theme, name))},
+      else: {:error, [{[], {:unknown_style, name}}]}
   end
 
-  def style(%__MODULE__{} = theme, name) do
-    raise ArgumentError,
-          "a palette style is a name of Macaw.Layers.Theme.style_names/1 or {:style, i}, " <>
-            "i a positive integer; theme #{inspect(theme.name)} got #{inspect(name)}"
-  end
+  def style(%__MODULE__{}, _name), do: {:error, [{[], {:type, :style_name}}]}
 
   @doc """
   The theme's palette names: its style series, the default's ten when it has none of its
@@ -479,7 +469,7 @@ defmodule Macaw.Layers.Theme do
 
   defp cued(name, entry) do
     if name in @role_slots and is_map(entry) do
-      %{glyph: glyph, dash: dash} = cue(name)
+      %{glyph: glyph, dash: dash} = Map.fetch!(@cues, name)
       entry |> cue_part(:marker, :shape, glyph) |> cue_part(:stroke, :dash, dash)
     else
       entry
@@ -572,7 +562,7 @@ defmodule Macaw.Layers.Theme do
 
       iex> {:ok, theme} = Macaw.Layers.Theme.new(name: :house, styles: %{muted: %{opacity: 0.4}})
       iex> Macaw.Layers.Theme.style(theme, :muted)
-      %{opacity: 0.4}
+      {:ok, %{opacity: 0.4}}
       iex> {:error, [{[:styles, "warning"], {:contract, message}} | _]} =
       ...>   Macaw.Layers.Theme.new(name: :house, colors: %{warning: Macaw.Layers.Color.parse!("#f5c242")})
       iex> message
@@ -584,7 +574,7 @@ defmodule Macaw.Layers.Theme do
 
       iex> Macaw.Layers.Theme.new!(colors: %{"info" => Macaw.Layers.Color.parse!("#2f5d8a")})
       ...> |> Macaw.Layers.Theme.resolve(:info, :css)
-      "var(--mw-info, #2f5d8a)"
+      {:ok, "var(--mw-info, #2f5d8a)"}
   """
   @spec merge(t(), keyword() | map()) :: {:ok, t()} | {:error, [Macaw.Layers.Fault.t(), ...]}
   def merge(%__MODULE__{} = theme, fields) do
@@ -850,14 +840,13 @@ defmodule Macaw.Layers.Theme do
   The `"series_k"` slot the positive index `i` cycles to over the theme's series.
 
       iex> Macaw.Layers.Theme.series_slot(Macaw.Layers.Theme.default(), 11)
-      "series_1"
+      {:ok, "series_1"}
   """
   @spec series_slot(t(), pos_integer()) :: String.t()
   def series_slot(%__MODULE__{series: series}, i) when is_integer(i) and i >= 1,
-    do: series_name(rem(i - 1, length(series)) + 1)
+    do: {:ok, series_name(rem(i - 1, length(series)) + 1)}
 
-  def series_slot(%__MODULE__{}, i),
-    do: raise(ArgumentError, "a series index is a positive integer, got: #{inspect(i)}")
+  def series_slot(%__MODULE__{}, _i), do: {:error, [{[:i], {:type, :pos_integer}}]}
 
   @doc false
   # The series slot `"series_k"`.
@@ -877,12 +866,23 @@ defmodule Macaw.Layers.Theme do
   numbers under `:literal` and gain `px` under `:css`. A ramp position is its literal in
   both modes, as CSS text under `:css`, except where a status role stands, `{:ramp,
   "status", 0 | 0.5 | 1}`, which resolves as the role while the table holds the role there.
-  A name, of a slot, a color or a ramp, is its string, an atom read as its string. An
-  unknown name, or a series slot beyond the palette, raises `ArgumentError`.
+  A name, of a slot, a color or a ramp, is its string, an atom read as its string.
+
+  `{:ok, value}`, or the faults: a name that is no slot or color of the theme, a series
+  slot beyond the palette among them, `{:unknown_slot, name}` at `[]`; a name whose chain
+  reaches no literal (a theme built by hand), `{:unresolved_color, name}`; a ramp
+  position's faults as `ramp/3` gives them; a series index that is no positive integer,
+  `{:type, :pos_integer}` at `[:i]`; a term that is no slot, `{:type, :slot}`; and a mode
+  that is neither, `{:enum, [:literal, :css]}` at `[:mode]`.
   """
-  @spec resolve(t(), slot() | ramp_position(), mode()) :: Color.t() | String.t() | number()
-  def resolve(%__MODULE__{} = theme, {:series, i}, mode),
-    do: resolve(theme, series_slot(theme, i), mode)
+  @spec resolve(t(), slot() | ramp_position(), mode()) ::
+          {:ok, Color.t() | String.t() | number()} | {:error, [Macaw.Layers.Fault.t(), ...]}
+  def resolve(%__MODULE__{}, _slot, mode) when mode not in [:literal, :css],
+    do: {:error, [{[:mode], {:enum, [:literal, :css]}}]}
+
+  def resolve(%__MODULE__{} = theme, {:series, i}, mode) do
+    with {:ok, slot} <- series_slot(theme, i), do: resolve(theme, slot, mode)
+  end
 
   def resolve(%__MODULE__{} = theme, {:ramp, name, t}, mode) when is_atom(name),
     do: resolve(theme, {:ramp, Names.name(name), t}, mode)
@@ -892,22 +892,30 @@ defmodule Macaw.Layers.Theme do
            at == t and Table.lookup(theme, role) == {:ramp, "status", at}
          end) do
       {role, _at} -> resolve(theme, role, mode)
-      nil -> theme |> ramp("status", t) |> written(mode)
+      nil -> with {:ok, literal} <- ramp(theme, "status", t), do: {:ok, written(literal, mode)}
     end
   end
 
-  def resolve(%__MODULE__{} = theme, {:ramp, name, t}, mode),
-    do: theme |> ramp(name, t) |> written(mode)
-
-  def resolve(%__MODULE__{} = theme, slot, :literal) when is_atom(slot) or is_binary(slot) do
-    {_kind, value} = Table.value(theme, Names.name(slot))
-    value
+  def resolve(%__MODULE__{} = theme, {:ramp, name, t}, mode) do
+    with {:ok, literal} <- ramp(theme, name, t), do: {:ok, written(literal, mode)}
   end
 
-  def resolve(%__MODULE__{} = theme, slot, :css) when is_atom(slot) or is_binary(slot) do
-    {kind, value} = Table.value(theme, Names.name(slot))
-    "var(#{css_name(slot)}, #{Table.css_value(kind, value)})"
+  def resolve(%__MODULE__{} = theme, slot, mode) when is_atom(slot) or is_binary(slot) do
+    name = Names.name(slot)
+
+    case Table.value(theme, name) do
+      {:ok, {_kind, value}} when mode == :literal ->
+        {:ok, value}
+
+      {:ok, {kind, value}} ->
+        {:ok, "var(#{Table.css_property(name)}, #{Table.css_value(kind, value)})"}
+
+      {:error, reason} ->
+        {:error, [{[], reason}]}
+    end
   end
+
+  def resolve(%__MODULE__{}, _slot, _mode), do: {:error, [{[], {:type, :slot}}]}
 
   # A ramp position is a literal in both modes (§3.1): in `:css`, its CSS text.
   defp written(literal, :css), do: Color.to_css(literal)
@@ -915,19 +923,21 @@ defmodule Macaw.Layers.Theme do
 
   @doc """
   The custom-property name of a slot or a color name: `--mw-` and the name with `_` as `-`.
-  A name is lower-case letters, digits and `_`, starting with a letter; any other raises
-  `ArgumentError`, so a stylesheet can never be broken out of through a name.
+  A name is lower-case letters, digits and `_`, starting with a letter: `{:ok, property}`,
+  any other `{:type, :word}` at `[]`, so a stylesheet can never be broken out of through a
+  name.
 
       iex> Macaw.Layers.Theme.css_name(:series_1)
-      "--mw-series-1"
+      {:ok, "--mw-series-1"}
   """
-  @spec css_name(atom() | String.t()) :: String.t()
-  def css_name(name) when is_atom(name) or is_binary(name) do
-    spelled = to_string(name)
+  @spec css_name(atom() | String.t()) ::
+          {:ok, String.t()} | {:error, [Macaw.Layers.Fault.t(), ...]}
+  def css_name(name) do
+    spelled = Names.name(name)
 
-    if Table.word?(spelled),
-      do: "--mw-" <> String.replace(spelled, "_", "-"),
-      else: raise(ArgumentError, "a color name is lower-case words, got #{inspect(name)}")
+    if is_binary(spelled) and Table.word?(spelled),
+      do: {:ok, Table.css_property(spelled)},
+      else: {:error, [{[], {:type, :word}}]}
   end
 
   # -- the ink (§3.2) ---------------------------------------------------------------------
@@ -936,17 +946,24 @@ defmodule Macaw.Layers.Theme do
   The contrast ink for a text drawn on `under`: the literal color of the theme's `text` or
   `background`, whichever contrasts more (`text` on a tie), or black or white, whichever
   contrasts more, when neither reaches 4.5:1. `under` is a literal `%Macaw.Layers.Color{}`,
-  or `nil` for the theme's background; anything else, text included, raises
-  `ArgumentError`. A slot that holds no literal color, in a theme built by hand, is skipped.
+  or `nil` for the theme's background: `{:ok, ink}`, or text as `:color_text` at `[:under]`
+  and any other term `{:type, :color}`. A slot that holds no literal color, in a theme built
+  by hand, is skipped.
 
       iex> import Macaw.Layers.Color, only: [sigil_RGB: 2]
       iex> theme = Macaw.Layers.Theme.default()
-      iex> [Macaw.Layers.Theme.ink(theme, ~RGB"#3b6fa8"), Macaw.Layers.Theme.ink(theme, nil), Macaw.Layers.Theme.ink(theme, ~RGB"#777777")]
-      ...> |> Enum.map(&Macaw.Layers.Color.to_css/1)
+      iex> for under <- [~RGB"#3b6fa8", nil, ~RGB"#777777"], {:ok, ink} = Macaw.Layers.Theme.ink(theme, under),
+      ...>   do: Macaw.Layers.Color.to_css(ink)
       ["#ffffff", "#333333", "#000000"]
   """
-  @spec ink(t(), Color.t() | nil) :: Color.t()
-  defdelegate ink(theme, under), to: Contrast
+  @spec ink(t(), Color.t() | nil) :: {:ok, Color.t()} | {:error, [Macaw.Layers.Fault.t(), ...]}
+  def ink(%__MODULE__{} = theme, under) do
+    cond do
+      under == nil or Color.literal?(under) -> {:ok, Contrast.ink(theme, under)}
+      is_binary(under) -> {:error, [{[:under], :color_text}]}
+      true -> {:error, [{[:under], {:type, :color}}]}
+    end
+  end
 
   # -- contrast and the profile (§2.6, §4) -----------------------------------------------
 
@@ -961,10 +978,12 @@ defmodule Macaw.Layers.Theme do
 
   @doc """
   A color value held to a profile (§4): under `:roles` a value with a literal color among
-  its leaves is `{:error, {:literal_color, value}}`; under `:open` every color passes. A term
-  that is no color value, text included, raises `ArgumentError`.
+  its leaves is `{:literal_color, value}` at `[]`; under `:open` every color passes. A term
+  that is no color value is `{:type, :color_value}`, text `:color_text`, and a profile that
+  is neither `{:enum, [:roles, :open]}` at `[:profile]`. A builder's answer is checked as
+  its value.
   """
-  @spec check_color(term(), :roles | :open) :: :ok | {:error, {:literal_color, term()}}
+  @spec check_color(term(), :roles | :open) :: :ok | {:error, [Macaw.Layers.Fault.t(), ...]}
   defdelegate check_color(value, profile), to: Contrast
 
   @doc """

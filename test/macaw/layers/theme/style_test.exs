@@ -145,7 +145,7 @@ defmodule Macaw.Layers.Theme.StyleTest do
 
     theme = Theme.new!(styles: %{"hover" => ["active", %{stroke: %{type: :gradient, angle: 90}}]})
 
-    assert Theme.style(theme, :hover) == %{
+    assert styled(theme, :hover) == %{
              stroke: %{type: :gradient, color: {:color, "text"}, width: 3, angle: 90}
            }
   end
@@ -159,7 +159,7 @@ defmodule Macaw.Layers.Theme.StyleTest do
       assert Theme.style_type(theme) == Gradients
 
       expected = %{stroke: %{type: :gradient, width: 3, angle: 90}}
-      assert Theme.style(theme, :hover) == expected
+      assert styled(theme, :hover) == expected
 
       assert Palette.compose(theme.styles, "hover", Theme.extra_styles(theme), Gradients) ==
                {:ok, expected}
@@ -196,5 +196,11 @@ defmodule Macaw.Layers.Theme.StyleTest do
       assert Theme.style_type(Theme.new!(extensions: [Plain, Paints])) == Gradients
       assert Theme.style_type(Theme.new!(extensions: [Plain])) == Style
     end
+  end
+
+  # The value of a theme query that answers {:ok, value} (#36).
+  defp styled(theme, name) do
+    {:ok, style} = Theme.style(theme, name)
+    style
   end
 end

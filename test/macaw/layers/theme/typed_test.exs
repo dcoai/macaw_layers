@@ -384,8 +384,8 @@ defmodule Macaw.Layers.Theme.TypedTest do
     @tag verifies: "color-typed-transforms"
     test "the theme's ink over the color, as Macaw.Layers.Theme.ink/2 chooses it" do
       theme = Theme.default()
-      assert literal(contrast(~RGB"#3b6fa8")) == Theme.ink(theme, ~RGB"#3b6fa8")
-      assert literal(contrast(color(:axis))) == Theme.ink(theme, ~RGB"#666666")
+      assert literal(contrast(~RGB"#3b6fa8")) == inked(theme, ~RGB"#3b6fa8")
+      assert literal(contrast(color(:axis))) == inked(theme, ~RGB"#666666")
       assert literal(contrast(~RGB"#ffd098")) === ~RGB"#333333"
     end
 
@@ -407,7 +407,7 @@ defmodule Macaw.Layers.Theme.TypedTest do
       for theme <- [Theme.default(), Theme.dark()],
           slot <- Theme.color_slots(theme),
           mode <- [:css, :literal] do
-        assert Color.resolve(color(slot), theme, mode) == {:ok, Theme.resolve(theme, slot, mode)}
+        assert Color.resolve(color(slot), theme, mode) == {:ok, theme_resolved(theme, slot, mode)}
       end
     end
 
@@ -416,7 +416,7 @@ defmodule Macaw.Layers.Theme.TypedTest do
       theme = Theme.default()
 
       assert Color.resolve({:series, 12}, theme, :css) ==
-               {:ok, Theme.resolve(theme, {:series, 12}, :css)}
+               {:ok, theme_resolved(theme, {:series, 12}, :css)}
 
       assert Color.resolve(ramp(:status, 1), theme, :css) == {:ok, "var(--mw-bad, #c23238)"}
       assert {:ok, same} = Color.resolve(~RGB"#3b6fa8", theme, :literal)
@@ -456,5 +456,16 @@ defmodule Macaw.Layers.Theme.TypedTest do
     |> Enum.map(fn {hex, w} -> Enum.map(ref_oklab(hex), &(&1 * w)) end)
     |> Enum.zip_with(&Enum.sum/1)
     |> ref_rgb()
+  end
+
+  # The value of a theme query that answers {:ok, value} (#36).
+  defp inked(theme, under) do
+    {:ok, ink} = Theme.ink(theme, under)
+    ink
+  end
+
+  defp theme_resolved(theme, slot, mode) do
+    {:ok, resolved} = Theme.resolve(theme, slot, mode)
+    resolved
   end
 end

@@ -94,11 +94,17 @@ defmodule Macaw.Layers.UntrustedTest do
   @tag verifies: "untrusted-text-escape"
   test "the stylesheet escapes rule and control characters in a value, though a reader refuses them" do
     # A struct update skips the checks, as a writer must not rely on them.
-    css = Sheet.rule(%{Theme.default() | font_family: "x;} body{color:red\n--mw-text: red"})
+    css = sheet_rule(%{Theme.default() | font_family: "x;} body{color:red\n--mw-text: red"})
     assert css =~ ~S|--mw-font-family: x\3B \7D  body\7B color:red\A --mw-text: red;|
     refute css =~ "\n--mw-text"
 
     assert length(String.split(css, ";\n")) ==
-             length(String.split(Sheet.rule(Theme.default()), ";\n"))
+             length(String.split(sheet_rule(Theme.default()), ";\n"))
+  end
+
+  # The value of a theme query that answers {:ok, value} (#36).
+  defp sheet_rule(theme) do
+    {:ok, css} = Sheet.rule(theme)
+    css
   end
 end

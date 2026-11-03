@@ -39,21 +39,31 @@ defmodule Macaw.Layers.Theme.Table do
   end
 
   @doc false
-  # A name's literal. A chain of names that reaches itself raises; `Theme.violations/1`
-  # reports it first.
-  @spec literal(Theme.t(), atom() | String.t()) :: Color.t()
+  # A name's literal, or `nil` where it reaches none: a chain of names that reaches itself
+  # (`Theme.violations/1` reports it), or a ramp position the theme can't place.
+  @spec literal(Theme.t(), atom() | String.t()) :: Color.t() | nil
   def literal(theme, name), do: literal(theme, Names.name(name), [])
 
   defp literal(theme, name, seen) do
-    if name in seen,
-      do: raise(ArgumentError, "color #{inspect(name)} reaches itself through the color table")
+    if name in seen do
+      nil
+    else
+      case lookup(theme, name) do
+        %Color{} = literal ->
+          literal
 
-    case lookup(theme, name) do
-      %Color{} = literal -> literal
-      {:ramp, ramp, t} -> Theme.ramp(theme, ramp, t)
-      {:color, other} -> literal(theme, Names.name(other), [name | seen])
-      %{500 => %Color{} = base} -> base
-      value -> Typed.resolve(value, theme, :literal)
+        {:ramp, ramp, t} ->
+          with({:ok, literal} <- Theme.ramp(theme, ramp, t), do: literal, else: (_ -> nil))
+
+        {:color, other} ->
+          literal(theme, Names.name(other), [name | seen])
+
+        %{500 => %Color{} = base} ->
+          base
+
+        value ->
+          Typed.resolve(value, theme, :literal)
+      end
     end
   end
 
@@ -69,22 +79,18 @@ defmodule Macaw.Layers.Theme.Table do
 
   @doc false
   # A ramp's anchors as literals, the default theme's where the theme lacks the ramp.
-  @spec anchors(Theme.t(), String.t()) :: [Color.t() | term()]
+  # `nil` for a name that is no ramp of the contract.
+  @spec anchors(Theme.t(), String.t()) :: [Color.t() | term()] | nil
   def anchors(theme, name) do
-    if name not in Contract.ramps(),
-      do:
-        raise(
-          ArgumentError,
-          "unknown ramp #{inspect(name)}; the ramps are #{inspect(Contract.ramps())}"
-        )
+    if name in Contract.ramps() do
+      anchors =
+        case Map.get(theme.ramps || %{}, name) do
+          [_, _ | _] = anchors -> anchors
+          _missing -> Map.fetch!(Theme.default_ramps(), name)
+        end
 
-    anchors =
-      case Map.get(theme.ramps || %{}, name) do
-        [_, _ | _] = anchors -> anchors
-        _missing -> Map.fetch!(Theme.default_ramps(), name)
-      end
-
-    Enum.map(anchors, &(anchor_literal(theme, &1) || &1))
+      Enum.map(anchors, &(anchor_literal(theme, &1) || &1))
+    end
   end
 
   @doc false
@@ -226,14 +232,16 @@ defmodule Macaw.Layers.Theme.Table do
   # -- a slot's value ---------------------------------------------------------------------
 
   @doc false
-  # A slot or name as `{kind, value}`, `kind` saying how CSS writes it. An unknown name, or
-  # a series slot beyond the palette, raises `ArgumentError`.
-  @spec value(Theme.t(), atom() | String.t()) :: {:color | :font | :size, term()}
+  # A slot or name as `{:ok, {kind, value}}`, `kind` saying how CSS writes it; an unknown
+  # name, or a series slot beyond the palette, `{:error, {:unknown_slot, name}}`, and a name
+  # whose chain reaches no literal `{:error, {:unresolved_color, name}}`.
+  @spec value(Theme.t(), atom() | String.t()) ::
+          {:ok, {:color | :font | :size, term()}} | {:error, term()}
   def value(theme, slot) do
     case Theme.field(slot) do
-      :font_family -> {:font, theme.font_family}
+      :font_family -> {:ok, {:font, theme.font_family}}
       nil -> table_value(theme, slot)
-      field -> {kind(field), Map.fetch!(theme, field)}
+      field -> {:ok, {kind(field), Map.fetch!(theme, field)}}
     end
   end
 
@@ -242,18 +250,22 @@ defmodule Macaw.Layers.Theme.Table do
   defp table_value(%Theme{series: series} = theme, slot) do
     case series_index(slot) do
       k when is_integer(k) and k >= 1 and k <= length(series) ->
-        {:color, Enum.at(series, k - 1)}
+        {:ok, {:color, Enum.at(series, k - 1)}}
 
       _other ->
-        if lookup(theme, slot) == nil,
-          do:
-            raise(
-              ArgumentError,
-              "unknown theme slot #{inspect(slot)}; see Macaw.Layers.Theme.slots/1 and color_names/1"
-            ),
-          else: {:color, literal(theme, slot)}
+        cond do
+          lookup(theme, slot) == nil -> {:error, {:unknown_slot, slot}}
+          literal = literal(theme, slot) -> {:ok, {:color, literal}}
+          true -> {:error, {:unresolved_color, slot}}
+        end
     end
   end
+
+  @doc false
+  # The custom-property name of a name the theme holds, a word: `--mw-` and the name with
+  # `_` as `-` (`Theme.css_name/1` checks one given).
+  @spec css_property(String.t()) :: String.t()
+  def css_property(name), do: "--mw-" <> String.replace(name, "_", "-")
 
   @doc false
   @spec series_index(term()) :: pos_integer() | nil

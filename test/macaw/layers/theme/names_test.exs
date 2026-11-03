@@ -46,10 +46,10 @@ defmodule Macaw.Layers.Theme.NamesTest do
 
       assert theme.colors["info"] === @blue
       refute Map.has_key?(theme.colors, :info)
-      assert Theme.resolve(theme, :info, :literal) === @blue
-      assert Theme.resolve(theme, "info", :css) == "var(--mw-info, #2f5d8a)"
+      assert theme_resolved(theme, :info, :literal) === @blue
+      assert theme_resolved(theme, "info", :css) == "var(--mw-info, #2f5d8a)"
       assert resolved(Color.color(:info), theme, :literal) === @blue
-      assert Theme.style(theme, :info).fill.color == {:color, "info"}
+      assert styled(theme, :info).fill.color == {:color, "info"}
     end
 
     @tag verifies: "themes-names-strings"
@@ -57,10 +57,10 @@ defmodule Macaw.Layers.Theme.NamesTest do
       theme = Theme.new!(ramps: %{"status" => @status})
 
       assert theme.ramps["status"] == @status
-      assert Theme.ramp(theme, :status, 0) === hd(@status)
-      assert Theme.ramp(theme, "status", 1) === List.last(@status)
-      assert Theme.resolve(theme, :good, :literal) === hd(@status)
-      assert Theme.resolve(theme, {:ramp, :status, 0.5}, :literal) === Enum.at(@status, 1)
+      assert ramped(theme, :status, 0) === hd(@status)
+      assert ramped(theme, "status", 1) === List.last(@status)
+      assert theme_resolved(theme, :good, :literal) === hd(@status)
+      assert theme_resolved(theme, {:ramp, :status, 0.5}, :literal) === Enum.at(@status, 1)
     end
 
     @tag verifies: "themes-names-strings"
@@ -68,8 +68,8 @@ defmodule Macaw.Layers.Theme.NamesTest do
       theme = Theme.new!(styles: %{"muted" => %{opacity: 0.4}})
 
       assert theme.styles["muted"] == %{opacity: 0.4}
-      assert Theme.style(theme, :muted) == %{opacity: 0.4}
-      assert Theme.style(theme, "muted") == %{opacity: 0.4}
+      assert styled(theme, :muted) == %{opacity: 0.4}
+      assert styled(theme, "muted") == %{opacity: 0.4}
     end
 
     @tag verifies: "themes-names-strings"
@@ -272,14 +272,14 @@ defmodule Macaw.Layers.Theme.NamesTest do
             else: Enum.find(@library ++ @host, &(Atom.to_string(&1) == name))
 
         string = Atom.to_string(atom)
-        assert Theme.resolve(theme, atom, :literal) === Theme.resolve(theme, string, :literal)
+        assert theme_resolved(theme, atom, :literal) === theme_resolved(theme, string, :literal)
         assert Theme.color_name?(theme, atom) and Theme.color_name?(theme, string)
         assert Map.has_key?(theme.colors, string)
       end
 
       for {name, entry} <- input.styles do
-        assert Theme.style(theme, name) == entry
-        assert Theme.style(theme, to_string(name)) == entry
+        assert styled(theme, name) == entry
+        assert styled(theme, to_string(name)) == entry
       end
 
       for name <- Theme.color_names(theme) ++ Theme.style_names(theme) ++ Theme.slots(theme),
@@ -298,8 +298,8 @@ defmodule Macaw.Layers.Theme.NamesTest do
       assert Theme.new!(dark: :dark) == Theme.new!(dark: "dark")
       assert Theme.new!(dark: :dark).dark == "dark"
       assert Theme.merge!(Theme.dark(), name: :night) == Theme.merge!(Theme.dark(), name: "night")
-      assert Sheet.rule(Theme.new!(name: :house)) == Sheet.rule(Theme.new!(name: "house"))
-      assert Sheet.rule(Theme.new!(name: "house")) =~ ~r/\A\.mw-theme-house \{/
+      assert sheet_rule(Theme.new!(name: :house)) == sheet_rule(Theme.new!(name: "house"))
+      assert sheet_rule(Theme.new!(name: "house")) =~ ~r/\A\.mw-theme-house \{/
     end
 
     @tag verifies: "themes-names-own"
@@ -367,7 +367,7 @@ defmodule Macaw.Layers.Theme.NamesTest do
 
       assert theme.styles["hover"] == %{stroke: %{width: 2}, curve: %{type: :monotone_x}}
       assert theme.defaults == %{"font" => %{line_height: 1.2}, "text" => %{anchor: :middle}}
-      assert Theme.style(theme, :hover).curve == %{type: :monotone_x}
+      assert styled(theme, :hover).curve == %{type: :monotone_x}
     end
 
     @tag verifies: "themes-extension-words"
@@ -435,6 +435,27 @@ defmodule Macaw.Layers.Theme.NamesTest do
   # A color resolved against a theme, the value of `Color.resolve/3`'s `{:ok, resolved}`.
   defp resolved(value, theme, mode) do
     {:ok, resolved} = Macaw.Layers.Color.resolve(value, theme, mode)
+    resolved
+  end
+
+  # The value of a theme query that answers {:ok, value} (#36).
+  defp ramped(theme, name, t) do
+    {:ok, literal} = Theme.ramp(theme, name, t)
+    literal
+  end
+
+  defp sheet_rule(theme) do
+    {:ok, css} = Sheet.rule(theme)
+    css
+  end
+
+  defp styled(theme, name) do
+    {:ok, style} = Theme.style(theme, name)
+    style
+  end
+
+  defp theme_resolved(theme, slot, mode) do
+    {:ok, resolved} = Theme.resolve(theme, slot, mode)
     resolved
   end
 end

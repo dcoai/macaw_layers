@@ -22,9 +22,10 @@ defmodule Macaw.Layers.Theme.Contrast do
   @white Color.rgb(255, 255, 255)
 
   @doc false
+  # It takes a literal `under`, or `nil` for the background, as `Theme.ink/2` checks it.
   @spec ink(Theme.t(), Color.t() | nil) :: Color.t()
   def ink(%Theme{} = theme, under) do
-    under = under!(under) || literal(theme.background) || @white
+    under = under || literal(theme.background) || @white
 
     slots =
       for slot <- [theme.text, theme.background],
@@ -40,16 +41,6 @@ defmodule Macaw.Layers.Theme.Contrast do
           best([{@black, Color.contrast(@black, under)}, {@white, Color.contrast(@white, under)}])
 
         literal
-    end
-  end
-
-  defp under!(nil), do: nil
-
-  defp under!(under) do
-    cond do
-      Color.literal?(under) -> under
-      is_binary(under) -> raise ArgumentError, "ink: under #{Typed.text_hint(under)}"
-      true -> raise ArgumentError, "ink: under is a literal color or nil, got #{inspect(under)}"
     end
   end
 
@@ -114,20 +105,19 @@ defmodule Macaw.Layers.Theme.Contrast do
   end
 
   @doc false
-  @spec check_color(term(), :roles | :open) :: :ok | {:error, {:literal_color, term()}}
+  @spec check_color(term(), :roles | :open) :: :ok | {:error, [Macaw.Layers.Fault.t(), ...]}
   def check_color({:ok, value}, profile), do: check_color(value, profile)
 
   def check_color(value, profile) when profile in [:roles, :open] do
     cond do
-      is_binary(value) -> raise ArgumentError, "check_color: #{Typed.text_hint(value)}"
-      not Color.value?(value) -> raise ArgumentError, "not a color value: #{inspect(value)}"
-      profile == :roles and literal?(value) -> {:error, {:literal_color, value}}
+      is_binary(value) -> {:error, [{[], :color_text}]}
+      not Color.value?(value) -> {:error, [{[], {:type, :color_value}}]}
+      profile == :roles and literal?(value) -> {:error, [{[], {:literal_color, value}}]}
       true -> :ok
     end
   end
 
-  def check_color(_value, profile),
-    do: raise(ArgumentError, "a color profile is :roles or :open, got #{inspect(profile)}")
+  def check_color(_value, _profile), do: {:error, [{[:profile], {:enum, [:roles, :open]}}]}
 
   defp literal?(%Color{}), do: true
   defp literal?({:blend, list}) when is_list(list), do: Enum.any?(list, &literal?/1)

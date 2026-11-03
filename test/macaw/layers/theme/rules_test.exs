@@ -80,18 +80,16 @@ defmodule Macaw.Layers.Theme.RulesTest do
 
       # An extension's names are strings in the theme, as the library's are (spec/04 §2.1).
       assert Enum.take(Theme.style_names(theme), -3) == ["flash", "lane", "wide"]
-      assert Theme.style(theme, :lane) == %{stroke: %{type: :solid, color: {:color, "lane"}}}
-      assert Theme.style(theme, "flash") == %{opacity: 0.6}
+      assert styled(theme, :lane) == %{stroke: %{type: :solid, color: {:color, "lane"}}}
+      assert styled(theme, "flash") == %{opacity: 0.6}
       assert Theme.color_name?(theme, :lane) and Theme.color_name?(theme, "lane")
       assert "lane" in Theme.color_names(theme)
-      assert Theme.resolve(theme, :lane, :css) == "var(--mw-lane, #8a8f99)"
+      assert theme_resolved(theme, :lane, :css) == "var(--mw-lane, #8a8f99)"
       assert resolved(color(:lane), theme, :literal) === ~RGB"#8a8f99"
 
       refute Theme.color_name?(Theme.default(), :lane)
 
-      assert_raise ArgumentError, ~r/unknown palette style "lane"/, fn ->
-        Theme.style(Theme.default(), :lane)
-      end
+      assert Theme.style(Theme.default(), :lane) == {:error, [{[], {:unknown_style, "lane"}}]}
     end
 
     @tag verifies: "themes-extensions-registered"
@@ -104,11 +102,11 @@ defmodule Macaw.Layers.Theme.RulesTest do
           colors: %{lane: ~RGB"#111111"}
         )
 
-      assert Theme.style(theme, :lane) == %{
+      assert styled(theme, :lane) == %{
                stroke: %{type: :solid, color: {:color, "axis"}, width: 2}
              }
 
-      assert Theme.resolve(theme, :lane, :literal) === ~RGB"#111111"
+      assert theme_resolved(theme, :lane, :literal) === ~RGB"#111111"
 
       assert Document.from_map(Document.to_map(theme), extensions: [Marks]) == {:ok, theme}
       {:ok, json} = Document.to_json(theme)
@@ -200,7 +198,7 @@ defmodule Macaw.Layers.Theme.RulesTest do
           do:
             assert(
               Theme.check_color(value, :roles) ==
-                {:error, {:literal_color, with({:ok, v} <- value, do: v)}}
+                {:error, [{[], {:literal_color, with({:ok, v} <- value, do: v)}}]}
             )
 
       for value <- [
@@ -210,19 +208,15 @@ defmodule Macaw.Layers.Theme.RulesTest do
           ],
           do: assert(Theme.check_color(value, :open) == :ok)
 
-      assert_raise ArgumentError, ~r/a color profile is :roles or :open/, fn ->
-        Theme.check_color(~RGB"#fff", :loose)
-      end
+      assert Theme.check_color(~RGB"#fff", :loose) ==
+               {:error, [{[:profile], {:enum, [:roles, :open]}}]}
 
-      # A string is never a color, under either profile.
+      # A string is never a color, under either profile: each a fault, never a raise.
       for profile <- [:roles, :open] do
-        assert_raise ArgumentError, ~r/"#ff0000" is text, and a string is never a color/, fn ->
-          Theme.check_color("#ff0000", profile)
-        end
+        assert Theme.check_color("#ff0000", profile) == {:error, [{[], :color_text}]}
 
-        assert_raise ArgumentError, ~r/not a color value/, fn ->
-          Theme.check_color({:alpha, "#ff0000", 0.5}, profile)
-        end
+        assert Theme.check_color({:alpha, "#ff0000", 0.5}, profile) ==
+                 {:error, [{[], {:type, :color_value}}]}
       end
     end
 
@@ -318,8 +312,8 @@ defmodule Macaw.Layers.Theme.RulesTest do
       theme = Theme.build(Theme.default(), series: colors)
       assert length(Theme.slots(theme)) == 64 + 14
 
-      assert Theme.series_slot(theme, 64) == "series_64" and
-               Theme.series_slot(theme, 65) == "series_1"
+      assert slot_of(theme, 64) == "series_64" and
+               slot_of(theme, 65) == "series_1"
 
       assert Theme.color_slots(theme) ==
                Enum.take(Theme.slots(theme), 64) ++
@@ -344,22 +338,22 @@ defmodule Macaw.Layers.Theme.RulesTest do
   describe "precedence (spec/04 §3.3)" do
     @tag verifies: "themes-precedence-layers"
     test "a theme's entry or color beats the default's, the default's the CSS name's" do
-      assert Theme.style(Theme.new!(styles: %{muted: %{opacity: 0.4}}), :muted) == %{opacity: 0.4}
-      assert Theme.style(%{Theme.default() | styles: %{}}, :muted) == %{opacity: 0.25}
+      assert styled(Theme.new!(styles: %{muted: %{opacity: 0.4}}), :muted) == %{opacity: 0.4}
+      assert styled(%{Theme.default() | styles: %{}}, :muted) == %{opacity: 0.25}
 
-      assert Theme.resolve(Theme.new!(colors: %{red: ~RGB"#aa0000"}), :red, :literal) ===
+      assert theme_resolved(Theme.new!(colors: %{red: ~RGB"#aa0000"}), :red, :literal) ===
                ~RGB"#aa0000"
 
-      assert Theme.resolve(Theme.default(), :red, :literal) === ~RGB"#c23238"
+      assert theme_resolved(Theme.default(), :red, :literal) === ~RGB"#c23238"
       # gray is both the default theme's own and a CSS name: the default's wins.
-      assert Theme.resolve(Theme.default(), :gray, :literal) === ~RGB"#6f7480"
-      assert Theme.resolve(Theme.default(), :tomato, :literal) === ~RGB"#ff6347"
+      assert theme_resolved(Theme.default(), :gray, :literal) === ~RGB"#6f7480"
+      assert theme_resolved(Theme.default(), :tomato, :literal) === ~RGB"#ff6347"
     end
 
     @tag verifies: "themes-precedence-layers"
     test "a document's own palette entry beats the theme's, and a page masks a component's theme" do
       theme = Theme.default()
-      from_theme = %{styles: %{"muted" => Theme.style(theme, :muted)}}
+      from_theme = %{styles: %{"muted" => styled(theme, :muted)}}
       document = %{styles: %{"muted" => %{opacity: 0.6}}}
 
       assert Fragment.stack(Design, from_theme, document) == %{
@@ -417,5 +411,21 @@ defmodule Macaw.Layers.Theme.RulesTest do
            inspect(faults)
 
     message
+  end
+
+  # The value of a theme query that answers {:ok, value} (#36).
+  defp slot_of(theme, i) do
+    {:ok, slot} = Theme.series_slot(theme, i)
+    slot
+  end
+
+  defp styled(theme, name) do
+    {:ok, style} = Theme.style(theme, name)
+    style
+  end
+
+  defp theme_resolved(theme, slot, mode) do
+    {:ok, resolved} = Theme.resolve(theme, slot, mode)
+    resolved
   end
 end

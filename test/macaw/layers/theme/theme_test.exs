@@ -23,23 +23,32 @@ defmodule Macaw.Layers.Theme.ThemeTest do
     @tag verifies: "themes-slots-order"
     test "{:series, i} cycles over the palette" do
       theme = Theme.new!(series: [~RGB"#111", ~RGB"#222", ~RGB"#333"])
-      assert Theme.series_slot(theme, 1) == "series_1"
-      assert Theme.series_slot(theme, 3) == "series_3"
-      assert Theme.series_slot(theme, 4) == "series_1"
-      assert Theme.resolve(theme, {:series, 5}, :literal) === ~RGB"#222"
-      assert Theme.resolve(theme, {:series, 5}, :css) == "var(--mw-series-2, #222222)"
-      assert_raise ArgumentError, fn -> Theme.series_slot(theme, 0) end
+      assert slot_of(theme, 1) == "series_1"
+      assert slot_of(theme, 3) == "series_3"
+      assert slot_of(theme, 4) == "series_1"
+      assert theme_resolved(theme, {:series, 5}, :literal) === ~RGB"#222"
+      assert theme_resolved(theme, {:series, 5}, :css) == "var(--mw-series-2, #222222)"
+      assert Theme.series_slot(theme, 0) == {:error, [{[:i], {:type, :pos_integer}}]}
+      assert Theme.resolve(theme, {:series, 0}, :css) == {:error, [{[:i], {:type, :pos_integer}}]}
     end
 
     @tag verifies: "themes-slots-order"
-    test "an unknown slot, or a series slot beyond the palette, is an ArgumentError" do
+    test "an unknown slot, or a series slot beyond the palette, is a fault" do
       theme = Theme.new!(series: [~RGB"#111", ~RGB"#222"])
-      assert_raise ArgumentError, fn -> Theme.resolve(theme, :series_3, :literal) end
-      assert_raise ArgumentError, fn -> Theme.resolve(theme, :series_0, :css) end
-      assert_raise ArgumentError, fn -> Theme.resolve(theme, :accent, :css) end
+
+      for {slot, mode} <- [series_3: :literal, series_0: :css, accent: :css] do
+        assert Theme.resolve(theme, slot, mode) ==
+                 {:error, [{[], {:unknown_slot, Atom.to_string(slot)}}]}
+      end
+
+      assert Theme.resolve(theme, 3, :css) == {:error, [{[], {:type, :slot}}]}
+      assert Theme.resolve(theme, :axis, :svg) == {:error, [{[:mode], {:enum, [:literal, :css]}}]}
+      assert Theme.format({[], {:unknown_slot, "accent"}}) =~ ~s("accent" is not a slot)
+
       # css_name/1 maps any name of lower-case words (spec/04 §2.2, §3.1), a host's own
       # names included, so it refuses only a name that is not one.
-      assert_raise ArgumentError, fn -> Theme.css_name("Accent") end
+      assert Theme.css_name("Accent") == {:error, [{[], {:type, :word}}]}
+      assert Theme.css_name(3) == {:error, [{[], {:type, :word}}]}
     end
   end
 
@@ -47,27 +56,27 @@ defmodule Macaw.Layers.Theme.ThemeTest do
     @tag verifies: "themes-resolve-modes"
     test ":literal is the stored value, a literal color, a number for a size" do
       theme = Theme.default()
-      assert Theme.resolve(theme, :series_1, :literal) === ~RGB"#3b6fa8"
-      assert Theme.resolve(theme, :axis, :literal) === ~RGB"#666666"
-      assert Theme.resolve(theme, :font_family, :literal) == "sans-serif"
-      assert Theme.resolve(theme, :font_size, :literal) == 10
-      assert Theme.resolve(theme, :label_size, :literal) == 12
-      assert Theme.resolve(theme, :title_size, :literal) == 16
+      assert theme_resolved(theme, :series_1, :literal) === ~RGB"#3b6fa8"
+      assert theme_resolved(theme, :axis, :literal) === ~RGB"#666666"
+      assert theme_resolved(theme, :font_family, :literal) == "sans-serif"
+      assert theme_resolved(theme, :font_size, :literal) == 10
+      assert theme_resolved(theme, :label_size, :literal) == 12
+      assert theme_resolved(theme, :title_size, :literal) == 16
     end
 
     @tag verifies: "themes-resolve-modes"
     test ":css is a var() reference carrying the literal, sizes in px" do
       theme = Theme.dark()
-      assert Theme.resolve(theme, :series_10, :css) == "var(--mw-series-10, #b7bcc6)"
-      assert Theme.resolve(theme, :background, :css) == "var(--mw-background, #1b1e24)"
-      assert Theme.resolve(theme, :font_family, :css) == "var(--mw-font-family, sans-serif)"
-      assert Theme.resolve(theme, :font_size, :css) == "var(--mw-font-size, 10px)"
+      assert theme_resolved(theme, :series_10, :css) == "var(--mw-series-10, #b7bcc6)"
+      assert theme_resolved(theme, :background, :css) == "var(--mw-background, #1b1e24)"
+      assert theme_resolved(theme, :font_family, :css) == "var(--mw-font-family, sans-serif)"
+      assert theme_resolved(theme, :font_size, :css) == "var(--mw-font-size, 10px)"
     end
 
     @tag verifies: "themes-resolve-modes"
     test "css_name hyphenates the slot" do
-      assert Theme.css_name(:series_1) == "--mw-series-1"
-      assert Theme.css_name(:font_family) == "--mw-font-family"
+      assert css_name(:series_1) == "--mw-series-1"
+      assert css_name(:font_family) == "--mw-font-family"
     end
   end
 
@@ -77,7 +86,7 @@ defmodule Macaw.Layers.Theme.ThemeTest do
     @tag verifies: "themes-builtins-values"
     test "every built-in theme answers it, and lists it among its slots and color slots" do
       for theme <- @builtin do
-        assert Color.literal?(Theme.resolve(theme, :surface, :literal))
+        assert Color.literal?(theme_resolved(theme, :surface, :literal))
         assert "surface" in Theme.slots(theme)
         assert "surface" in Theme.color_slots(theme)
       end
@@ -181,37 +190,39 @@ defmodule Macaw.Layers.Theme.ThemeTest do
             do: {theme.background, theme.text},
             else: {theme.text, theme.background}
 
-        assert Theme.ink(theme, ~RGB"#fff2b0") === dark
-        assert Theme.ink(theme, ~RGB"#1a2a5a") === light
+        assert inked(theme, ~RGB"#fff2b0") === dark
+        assert inked(theme, ~RGB"#1a2a5a") === light
       end
     end
 
     @tag verifies: "themes-ink-aa"
     test "nothing under the text is the theme's background, whose ink is its text" do
-      assert Theme.ink(Theme.default(), nil) === ~RGB"#333333"
-      assert Theme.ink(Theme.dark(), nil) === ~RGB"#e6e6e6"
-      assert Theme.ink(Theme.default(), Color.parse("#000000")) === ~RGB"#ffffff"
+      assert inked(Theme.default(), nil) === ~RGB"#333333"
+      assert inked(Theme.dark(), nil) === ~RGB"#e6e6e6"
+      assert inked(Theme.default(), Color.parse("#000000")) === ~RGB"#ffffff"
     end
 
     @tag verifies: "themes-ink-aa"
-    test "text under the ink is no color: it raises, naming the edges that read it" do
-      for under <- ["not a color", "#000000"] do
-        assert_raise ArgumentError, ~r/a string is never a color.*parse!\/1/, fn ->
-          Theme.ink(Theme.default(), under)
-        end
-      end
+    test "text under the ink is no color: it is a fault naming the edges that read it" do
+      for under <- ["not a color", "#000000"],
+          do: assert(Theme.ink(Theme.default(), under) == {:error, [{[:under], :color_text}]})
+
+      assert Theme.ink(Theme.default(), %Color{r: 1, g: 2, b: 3, opacity: 1}) ==
+               {:error, [{[:under], {:type, :color}}]}
+
+      assert Theme.format({[:under], :color_text}) =~ "parse/1"
     end
 
     @tag verifies: "themes-ink-aa"
     test "black or white when neither slot reaches 4.5:1, and the ink always does" do
       # A mid gray fails both #333333 and white; black holds 4.6:1 against it.
-      assert Theme.ink(Theme.default(), ~RGB"#777777") === ~RGB"#000000"
+      assert inked(Theme.default(), ~RGB"#777777") === ~RGB"#000000"
 
       for r <- 0..255//15, g <- 0..255//15, b <- 0..255//15 do
         under = Color.rgb(r, g, b)
 
         for theme <- [Theme.default(), Theme.dark()] do
-          ink = Theme.ink(theme, under)
+          ink = inked(theme, under)
 
           assert ratio(ink, under) >= 4.5,
                  "#{Color.to_css(ink)} on #{Color.to_css(under)}: #{ratio(ink, under)}"
@@ -222,11 +233,32 @@ defmodule Macaw.Layers.Theme.ThemeTest do
     @tag verifies: "themes-ink-aa"
     test "text wins a tie, and a slot that holds no literal color is skipped" do
       same = Theme.new!(text: ~RGB"#ffffff", background: ~RGB"#ffffff")
-      assert Theme.ink(same, ~RGB"#000000") === ~RGB"#ffffff"
+      assert inked(same, ~RGB"#000000") === ~RGB"#ffffff"
 
       # A struct written by hand, the escape hatch, may hold text; new/1 refuses it.
       odd = %{Theme.default() | text: "currentColor"}
-      assert Theme.ink(odd, ~RGB"#1a2a5a") === ~RGB"#ffffff"
+      assert inked(odd, ~RGB"#1a2a5a") === ~RGB"#ffffff"
     end
+  end
+
+  # The value of a theme query that answers {:ok, value} (#36).
+  defp css_name(name) do
+    {:ok, property} = Theme.css_name(name)
+    property
+  end
+
+  defp inked(theme, under) do
+    {:ok, ink} = Theme.ink(theme, under)
+    ink
+  end
+
+  defp slot_of(theme, i) do
+    {:ok, slot} = Theme.series_slot(theme, i)
+    slot
+  end
+
+  defp theme_resolved(theme, slot, mode) do
+    {:ok, resolved} = Theme.resolve(theme, slot, mode)
+    resolved
   end
 end

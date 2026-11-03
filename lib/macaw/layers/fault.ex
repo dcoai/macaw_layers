@@ -205,6 +205,9 @@ defmodule Macaw.Layers.Fault do
   defp type_words(:list), do: {:ok, "a list"}
   defp type_words(:keyword), do: {:ok, "a keyword list"}
 
+  defp type_words(:word),
+    do: {:ok, "lower-case words: letters, digits and _, starting with a letter"}
+
   defp type_words(:color_value),
     do:
       {:ok,

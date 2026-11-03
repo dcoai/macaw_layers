@@ -8,6 +8,7 @@ defmodule Macaw.Layers.Color.Typed do
 
   alias Macaw.Layers.{Color, Theme}
   alias Macaw.Layers.Color.Ok
+  alias Macaw.Layers.Theme.Contrast
 
   # The transforms that take a color and one number in `0..1`.
   @unary [:intensity, :alpha, :lighten, :darken, :saturate]
@@ -126,19 +127,28 @@ defmodule Macaw.Layers.Color.Typed do
   def resolve(%Color{} = literal, _theme, :css), do: Color.to_css(literal)
   def resolve(%Color{} = literal, _theme, _mode), do: literal
 
-  def resolve({:color, name}, theme, mode), do: Theme.resolve(theme, name, mode)
-  def resolve({:series, _} = slot, theme, mode), do: Theme.resolve(theme, slot, mode)
-  def resolve({:ramp, _, _} = position, theme, mode), do: Theme.resolve(theme, position, mode)
+  def resolve({:color, name}, theme, mode), do: theme_resolve(theme, name, mode)
+  def resolve({:series, _} = slot, theme, mode), do: theme_resolve(theme, slot, mode)
+  def resolve({:ramp, _, _} = position, theme, mode), do: theme_resolve(theme, position, mode)
   # The ink over whatever is under the text; with nothing known under it, the background's
   # (spec/04 §3.2). A mark's inline label inks against its element instead.
-  def resolve({:contrast, :under}, theme, mode), do: theme |> Theme.ink(nil) |> written(mode)
+  def resolve({:contrast, :under}, theme, mode), do: theme |> Contrast.ink(nil) |> written(mode)
   def resolve({:contrast, c}, theme, mode), do: c |> ink(theme) |> written(mode)
 
   def resolve(value, theme, :css) when is_tuple(value), do: css(value, theme)
   def resolve(value, theme, _mode) when is_tuple(value), do: value |> compute(theme) |> literal()
 
   def resolve(slot, theme, mode) when is_atom(slot) and slot not in @not_names,
-    do: Theme.resolve(theme, slot, mode)
+    do: theme_resolve(theme, slot, mode)
+
+  # A name, series or ramp position as the theme resolves it, `nil` where it can't: a
+  # value `Macaw.Layers.Color.resolve/3` checked always resolves.
+  defp theme_resolve(theme, slot, mode) do
+    case Theme.resolve(theme, slot, mode) do
+      {:ok, resolved} -> resolved
+      {:error, _faults} -> nil
+    end
+  end
 
   # The ink is a literal in both modes (visualize D-123): in `:css`, its text.
   defp written(literal, :css), do: Color.to_css(literal)
@@ -180,7 +190,7 @@ defmodule Macaw.Layers.Color.Typed do
   end
 
   def compute({:blend, list}, theme), do: blend(list, theme)
-  def compute({:contrast, :under}, theme), do: theme |> Theme.ink(nil) |> oklab()
+  def compute({:contrast, :under}, theme), do: theme |> Contrast.ink(nil) |> oklab()
   def compute({:contrast, c}, theme), do: c |> ink(theme) |> oklab()
   def compute(value, theme), do: value |> resolve(theme, :literal) |> oklab()
 
@@ -236,7 +246,7 @@ defmodule Macaw.Layers.Color.Typed do
     {r, g, b} = Ok.map_to_srgb(lab)
     {br, bg, bb} = background(theme)
     over = fn x, y -> x * alpha + y * (1 - alpha) end
-    Theme.ink(theme, Color.rgb(over.(r, br) * 255, over.(g, bg) * 255, over.(b, bb) * 255))
+    Contrast.ink(theme, Color.rgb(over.(r, br) * 255, over.(g, bg) * 255, over.(b, bb) * 255))
   end
 
   defp background(%Theme{background: background}) do

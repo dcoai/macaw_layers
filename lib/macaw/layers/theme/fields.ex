@@ -99,7 +99,10 @@ defmodule Macaw.Layers.Theme.Fields do
     do: [{[key], {:type, :pos_number}}]
 
   defp field(key, value) when key in @unions, do: union(key, value)
-  defp field(:name, value) when is_binary(value), do: []
+  # A theme's name is its stylesheet class, so it is lower-case words (§6).
+  defp field(:name, value) when is_binary(value),
+    do: if(Theme.Table.word?(value), do: [], else: [{[:name], {:type, :word}}])
+
   defp field(:name, _value), do: [{[:name], {:type, :string}}]
 
   defp field(key, value) when key in [:dark, :light] do
@@ -128,6 +131,24 @@ defmodule Macaw.Layers.Theme.Fields do
   def words({:type, :colors}), do: "must be a non-empty list of literal colors"
   def words({:type, :pos_number}), do: "must be a positive number"
   def words({:type, :name_map}), do: "must be a map from names (strings, or atoms) to entries"
+
+  def words({:type, :style_name}),
+    do: "must be a palette name, or {:style, i} with i a positive integer"
+
+  def words({:type, :slot}), do: "must be a slot, a color name or a ramp position"
+
+  def words({:unknown_slot, name}),
+    do: "#{inspect(name)} is not a slot or a color of this theme: see slots/1 and color_names/1"
+
+  def words({:unknown_style, name}),
+    do: "#{inspect(name)} is not a name of this theme's palette: see style_names/1"
+
+  def words({:unresolved_ramp, name}),
+    do: "the ramp #{inspect(name)} has an anchor that is no literal color"
+
+  def words({:literal_color, _value}),
+    do: "holds a literal color, which a theme under :roles refuses: name the color by its role"
+
   def words({:type, :words}), do: "must be %{keys: [atom], atoms: [atom]}"
 
   def words({:type, :fragment_type}),

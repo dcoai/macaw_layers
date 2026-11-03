@@ -244,10 +244,10 @@ A **slot** names one value of a theme:
 | `"info"`, `"neutral"` | `colors` | the remaining roles |
 | `"font_family"`, `"font_size"`, `"label_size"`, `"title_size"` | the font fields | every text, the smallest, the labels, the titles |
 
-A slot is a name, a string; a function that takes one takes its atom too (`resolve(theme, :axis, :css)`). `slots/1` lists a theme's slots in that order. `series_slot/2` is the `"series_k"` that `{:series, i}` cycles to. A slot that is none of these, or `"series_k"` outside `1..n`, raises `ArgumentError` in every function that takes a slot. `color_slots/1` is the color slots alone: the series, the furniture, then the five roles. A style's font part names the font slots by their words (`font: %{size: :label_size}`, §2.4), which are not names.
+A slot is a name, a string; a function that takes one takes its atom too (`resolve(theme, :axis, :css)`). `slots/1` lists a theme's slots in that order. `series_slot/2` is the `"series_k"` that `{:series, i}` cycles to. A slot that is none of these, or `"series_k"` outside `1..n`, is `{:unknown_slot, name}` at `[]` from every function that takes a slot, never a raise (macaw#243, #36); `series_slot/2` answers `{:ok, slot}`, an index that is no positive integer `{:type, :pos_integer}` at `[:i]`. `color_slots/1` is the color slots alone: the series, the furniture, then the five roles. A style's font part names the font slots by their words (`font: %{size: :label_size}`, §2.4), which are not names.
 
 ```test:themes-slots-order
-slots lists the series then the furniture, roles and font slots in order; series positions cycle; an unknown slot or a series slot beyond the palette raises
+slots lists the series then the furniture, roles and font slots in order; series positions cycle; an unknown slot or a series slot beyond the palette is a fault, never a raise
 ```
 
 ```test:themes-colors-terms
@@ -376,7 +376,7 @@ A theme chooses only how many style series it has, at most 64 with no gap, and h
 | `:bold`, `:italic`, `:thin`, `:thick` | `font: %{weight: :bold}`, `font: %{style: :italic}`, `stroke: %{width: 1}`, `stroke: %{width: 3}` |
 | `:dashed`, `:dotted`, `:outline` | `stroke: %{dash: "6 3"}`, `stroke: %{dash: "1 3", cap: :round}`, `fill: %{type: :none}` |
 
-`style(theme, name)` is an entry — a name, or `{:style, i}` cycling — as a flat node, the default theme's entry whole when the theme lacks it, `:cue` replaced by the role's cue (its dash left out where solid). `style_names/1` lists the names, strings: the style series, then roles, states, furniture and modifiers, then the extensions'. **Fallback** is whole, never key by key, since a partial entry laid over another theme's would be a look neither chose.
+`style(theme, name)` answers `{:ok, entry}` — a name, or `{:style, i}` cycling — as a flat node (a name not of the palette is `{:unknown_style, name}` at `[]`, and anything that is neither a name nor `{:style, i}` with `i` a positive integer `{:type, :style_name}`), the default theme's entry whole when the theme lacks it, `:cue` replaced by the role's cue (its dash left out where solid). `style_names/1` lists the names, strings: the style series, then roles, states, furniture and modifiers, then the extensions'. **Fallback** is whole, never key by key, since a partial entry laid over another theme's would be a look neither chose.
 
 ```test:themes-palette-entries
 the built-in palette gives every entry of the table on every built-in theme; style resolves cues and cycles style positions; a missing entry falls back to the default's whole; a theme cannot add a name; a list entry stacks and may not reach itself
@@ -469,23 +469,27 @@ every built-in theme meets the floors and every contract; floors refuses text un
 `resolve(theme, slot_or_name, mode)` is the one door through which anything reads a theme:
 - **`:literal`:** the value as stored: a color a literal `%Color{}`, a font a string, a size a number. A canvas and a PNG resolve this way.
 - **`:css`:** a custom-property reference with the literal as its fallback, a color written by `to_css/1` (§1.6): `var(--mw-axis, #666666)`, `var(--mw-series-3, #c8373b)`, `var(--mw-font-size, 10px)` (a size gains `px`). This is what an SVG or HTML output carries.
-- **Roles and names:** a role, and a name of the table, resolve the same way, `:red` to `var(--mw-red, #c23238)`. A name in no part of the table raises `ArgumentError`.
-- **Ramp positions:** `{:ramp, name, t}` is a **literal in both modes** (CSS has no property per position), its `to_css/1` text under `:css`, except the status roles' positions, which resolve as the roles. `t` is clamped, and a ramp name not of §2.3 raises.
+- **Roles and names:** a role, and a name of the table, resolve the same way, `:red` to `var(--mw-red, #c23238)`. A name in no part of the table is `{:unknown_slot, name}`; one whose chain reaches no literal (a struct written by hand) `{:unresolved_color, name}`.
+- **Ramp positions:** `{:ramp, name, t}` is a **literal in both modes** (CSS has no property per position), its `to_css/1` text under `:css`, except the status roles' positions, which resolve as the roles. `t` is clamped, and a ramp name not of §2.3 is `{:unknown_ramp, name}` at `[:name]`, as `ramp/3` answers it: `{:ok, literal}`, a position that is no number `{:type, :number}` at `[:t]`, a ramp whose anchors are not all literal `{:unresolved_ramp, name}`. **`resolve/3` answers `{:ok, value}` or its faults**, never raising: a term that is no slot `{:type, :slot}`, a mode that is neither `{:enum, [:literal, :css]}` at `[:mode]`. `css_name/1` answers `{:ok, property}`, a name that is no word `{:type, :word}`, and `cue/1` `{:ok, cue}`, anything but a role `{:enum, roles}` at `[:role]`.
 
 `css_name/1` is `--mw-` and the name with `_` as `-` (`"series_1"` → `--mw-series-1`).
 
 **The reference carries its fallback rather than the root declaring the property** (visualize D-55): a declaration on an element would beat every ancestor rule, so a theme could not be switched from a class. With the fallback, output rendered outside any stylesheet still draws in its theme, and a class on any ancestor overrides it.
 
+```test:themes-queries-values
+over generated slots, names, positions, modes and profiles, on the built-ins and on a theme written by hand with a cycle, text and an unresolvable ramp, resolve, style, ramp, series_slot, ink, cue, css_name, check_color and the sheet answer a value or faults worded by format/1, never a raise
+```
+
 ```test:themes-resolve-modes
-resolve gives a literal or a var reference with the literal fallback for every slot, role and name, sizes in px; ramp positions are literals except the status roles' positions; css_name maps names; an unknown name raises
+resolve gives a literal or a var reference with the literal fallback for every slot, role and name, sizes in px; ramp positions are literals except the status roles' positions; css_name maps names; an unknown name, ramp, mode or term is a fault, over generated arguments on any theme too, never a raise
 ```
 
 ### 3.2 The contrast ink {#themes-ink}
 
-`ink(theme, under)` (visualize D-123) is the color a text drawn on `under` takes: the theme's `text` or `background`, whichever contrasts more with `under` (`text` on a tie), **always as a literal `%Color{}`**. When the better of the two is under 4.5:1, it is black or white instead, one of which always reaches 4.58:1 or better. `under` is a literal `%Color{}`, or `nil` for the theme's background; text raises `ArgumentError` naming the edges that read it, as any other term does. A slot that holds no literal, in a struct written by hand, is skipped. It is a literal because the choice is made between literals: a re-pointed custom property would undo it.
+`ink(theme, under)` (visualize D-123) is the color a text drawn on `under` takes: the theme's `text` or `background`, whichever contrasts more with `under` (`text` on a tie), **always as a literal `%Color{}`**. When the better of the two is under 4.5:1, it is black or white instead, one of which always reaches 4.58:1 or better. `under` is a literal `%Color{}`, or `nil` for the theme's background: `ink/2` answers `{:ok, ink}`, and text is `:color_text` at `[:under]`, naming the edges that read it, any other term `{:type, :color}`. A slot that holds no literal, in a struct written by hand, is skipped. It is a literal because the choice is made between literals: a re-pointed custom property would undo it.
 
 ```test:themes-ink-aa
-ink chooses text or background by contrast, text on a tie, and black or white when neither reaches 4.5:1, so the ink always meets 4.5:1, a literal; nil is the background, text under it raises, and a slot holding no literal is skipped
+ink chooses text or background by contrast, text on a tie, and black or white when neither reaches 4.5:1, so the ink always meets 4.5:1, a literal; nil is the background, text under it is a fault, and a slot holding no literal is skipped
 ```
 
 ### 3.3 Precedence {#themes-precedence}
@@ -539,7 +543,7 @@ an extension's words in a theme's styles and defaults survive new/1 and read bac
   - under **`:roles`**, the profile every Macaw page validates against, a color value whose leaves include a literal `%Color{}` is refused;
   - under **`:open`**, an adopter's standalone default (visualize's), literals are allowed.
 
-  A term that is no color value, text included, raises `ArgumentError` under either profile: a string is never a color.
+  A term that is no color value is `{:type, :color_value}` at `[]` under either profile, and text `:color_text`: a string is never a color. A literal under `:roles` is `{:literal_color, value}`, and a profile that is neither `{:enum, [:roles, :open]}` at `[:profile]`; nothing raises.
 
   The profile is the host's authority: nothing derives it.
 - **Data colors are typed content.** A `:color` column or a schema's value color (a team's color) is shown only with a non-color cue (a glyph, a label or a dash), which is the component's obligation, and under a **contrast guard**. `Theme.data_color(theme, value)` is:
@@ -550,7 +554,7 @@ an extension's words in a theme's styles and defaults survive new/1 and read bac
   A data color is never the sole carrier of meaning (macaw_data spec/01 §1; macaw_compose#22, decision 7; visualize D-233).
 
 ```test:themes-profile-colors
-under roles a literal anywhere in a color value is refused and every typed value passes; under open both pass; text raises under both; a data color under 3:1 against the background is refused with its ratio, one that reaches it is its literal, and text is unreadable
+under roles a literal anywhere in a color value is refused and every typed value passes; under open both pass; text, a non-color and a bad profile are faults under both; a data color under 3:1 against the background is refused with its ratio, one that reaches it is its literal, and text is unreadable
 ```
 
 ## 5. A theme as a document {#themes-document}
@@ -603,7 +607,7 @@ from_map/2 judges a theme document's value with no form written or read: a node 
 
 A theme compiles to **custom properties scoped by a class**, `.mw-theme-<name>` (`.mw-theme-dark`), in the site's static stylesheet, served from `'self'`. Adopters emit the same class, so a visualize chart standalone and on a page reads the same properties.
 
-- **`Sheet.rule(theme)`** is the theme's rule, its class the theme's name with `_` as `-` (a name that is not lower-case words raises `ArgumentError`, so a sheet can never be broken out of through a name):
+- **`Sheet.rule(theme)`** is the theme's rule, its class the theme's name with `_` as `-` answered as `{:ok, css}` (a name that is not lower-case words is `{:type, :word}` at `[:name]`, so a sheet can never be broken out of through a name; `new/1` refuses such a name where it is given, and only a struct written by hand can carry one; `stylesheet/2` answers each theme's at `[i, :name]`, and `auto/2` `{:ok, css}`):
   1. `.mw-theme-<name> {`;
   2. one `  --mw-<slot>: <value>;` per slot of `slots/1`, a color by `to_css/1` (§1.6), sizes with `px`;
   3. one line per name of the theme's own `colors` that is not a slot, in name order, as its literal's CSS text, followed by one per step it pins other than 500 (`--mw-red-100`);

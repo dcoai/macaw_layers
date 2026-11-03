@@ -57,8 +57,8 @@ defmodule Macaw.Layers.Theme.RampsTest do
     test "status and sequential run away from the background: the low end recedes" do
       for theme <- @themes, ramp <- [:status, :sequential] do
         page = lch(theme.background).l
-        low = lch(Theme.ramp(theme, ramp, 0)).l
-        high = lch(Theme.ramp(theme, ramp, 1)).l
+        low = lch(ramped(theme, ramp, 0)).l
+        high = lch(ramped(theme, ramp, 1)).l
         assert abs(low - page) < abs(high - page), "#{theme.name} #{ramp}"
       end
     end
@@ -66,7 +66,7 @@ defmodule Macaw.Layers.Theme.RampsTest do
     @tag verifies: "themes-ramps-contracts"
     test "the status roles hold 3:1 on the light themes' white" do
       for theme <- [Theme.default(), Theme.color_safe()], role <- [:good, :warning, :bad] do
-        color = Theme.resolve(theme, role, :literal)
+        color = theme_resolved(theme, role, :literal)
         assert Color.contrast(color, theme.background) >= 3, "#{theme.name} #{role}"
       end
     end
@@ -83,7 +83,7 @@ defmodule Macaw.Layers.Theme.RampsTest do
     test "the status roles keep good, warning, bad in hue and lightness on every shipped theme" do
       for theme <- @themes do
         [good, warning, bad] =
-          Enum.map([:good, :warning, :bad], &lch(Theme.resolve(theme, &1, :literal)))
+          Enum.map([:good, :warning, :bad], &lch(theme_resolved(theme, &1, :literal)))
 
         # The hue order: green or blue, then amber, then red (spec/04 §2.3).
         assert good.h >= 100 and good.h < 315
@@ -221,8 +221,8 @@ defmodule Macaw.Layers.Theme.RampsTest do
     test "{:ramp, :status, 0.5} is :warning in every theme, in both modes" do
       for theme <- @themes, mode <- [:literal, :css] do
         for {role, t} <- [good: 0, warning: 0.5, bad: 1, bad: 1.0] do
-          assert Theme.resolve(theme, {:ramp, :status, t}, mode) ==
-                   Theme.resolve(theme, role, mode)
+          assert theme_resolved(theme, {:ramp, :status, t}, mode) ==
+                   theme_resolved(theme, role, mode)
         end
       end
     end
@@ -230,41 +230,50 @@ defmodule Macaw.Layers.Theme.RampsTest do
     @tag verifies: "themes-resolve-modes"
     test "a role is a slot: a CSS reference with its literal" do
       theme = Theme.default()
-      assert Theme.resolve(theme, :bad, :css) == "var(--mw-bad, #c23238)"
-      assert Theme.resolve(theme, :neutral, :literal) === ~RGB"#6f7480"
+      assert theme_resolved(theme, :bad, :css) == "var(--mw-bad, #c23238)"
+      assert theme_resolved(theme, :neutral, :literal) === ~RGB"#6f7480"
     end
 
     @tag verifies: "themes-ramps-contracts"
     test "a ramp position between anchors is Lab-interpolated, a literal in both modes" do
       theme = Theme.default()
-      quarter = Theme.ramp(theme, :thermal, 0.25)
+      quarter = ramped(theme, :thermal, 0.25)
 
       expected = Color.interpolate_lab(~RGB"#0e68ad", ~RGB"#e8e8e8", 0.5)
 
       assert quarter === expected
-      assert Theme.resolve(theme, {:ramp, :thermal, 0.25}, :literal) === quarter
-      assert Theme.resolve(theme, {:ramp, :thermal, 0.25}, :css) == Color.to_css(quarter)
-      assert Theme.ramp(theme, :thermal, -1) === ~RGB"#0e68ad"
-      assert Theme.ramp(theme, :thermal, 2) === ~RGB"#c02e31"
+      assert theme_resolved(theme, {:ramp, :thermal, 0.25}, :literal) === quarter
+      assert theme_resolved(theme, {:ramp, :thermal, 0.25}, :css) == Color.to_css(quarter)
+      assert ramped(theme, :thermal, -1) === ~RGB"#0e68ad"
+      assert ramped(theme, :thermal, 2) === ~RGB"#c02e31"
     end
 
     @tag verifies: "themes-ramps-contracts"
     test "lightness along a shipped sequential ramp is monotonic at every position" do
       for theme <- @themes do
-        ls = for i <- 0..20, do: lch(Theme.ramp(theme, :sequential, i / 20)).l
+        ls = for i <- 0..20, do: lch(ramped(theme, :sequential, i / 20)).l
         assert ls == Enum.sort(ls) or ls == Enum.sort(ls, :desc), inspect(theme.name)
       end
     end
 
     @tag verifies: "themes-ramps-contracts"
-    test "an unknown ramp or a position that is not a number raises" do
-      assert_raise ArgumentError, ~r/unknown ramp "heat"/, fn ->
-        Theme.ramp(Theme.default(), :heat, 0.5)
-      end
+    test "an unknown ramp or a position that is not a number is a fault" do
+      assert Theme.ramp(Theme.default(), :heat, 0.5) ==
+               {:error, [{[:name], {:unknown_ramp, "heat"}}]}
 
-      assert_raise ArgumentError, ~r/a position is a number/, fn ->
-        Theme.ramp(Theme.default(), :status, "half")
-      end
+      assert Theme.ramp(Theme.default(), :status, "half") == {:error, [{[:t], {:type, :number}}]}
+
+      assert Theme.ramp(Theme.default(), 3, nil) ==
+               {:error, [{[:name], {:unknown_ramp, "3"}}, {[:t], {:type, :number}}]}
+
+      # A ramp of a struct written by hand whose anchor reaches no literal.
+      odd = %{Theme.default() | ramps: %{"thermal" => ["#fff", ~RGB"#000000"]}}
+
+      assert Theme.ramp(odd, :thermal, 0.5) ==
+               {:error, [{[:name], {:unresolved_ramp, "thermal"}}]}
+
+      assert Theme.resolve(Theme.default(), {:ramp, :heat, 0.5}, :css) ==
+               {:error, [{[:name], {:unknown_ramp, "heat"}}]}
     end
   end
 
@@ -272,12 +281,12 @@ defmodule Macaw.Layers.Theme.RampsTest do
     @tag verifies: "themes-ramps-contracts"
     test "a struct that lacks a ramp or a role" do
       bare = %{Theme.dark() | ramps: %{}, colors: %{}}
-      assert Theme.ramp(bare, :status, 0) == Theme.ramp(Theme.default(), :status, 0)
+      assert ramped(bare, :status, 0) == ramped(Theme.default(), :status, 0)
 
-      assert Theme.resolve(bare, :info, :literal) ==
-               Theme.resolve(Theme.default(), :info, :literal)
+      assert theme_resolved(bare, :info, :literal) ==
+               theme_resolved(Theme.default(), :info, :literal)
 
-      refute Theme.resolve(bare, :good, :literal) in bare.series
+      refute theme_resolved(bare, :good, :literal) in bare.series
     end
 
     @tag verifies: "themes-builtins-values"
@@ -310,5 +319,16 @@ defmodule Macaw.Layers.Theme.RampsTest do
 
       assert %{a: +0.0, b: +0.0} = "#808080" |> Color.parse() |> Color.to_lab()
     end
+  end
+
+  # The value of a theme query that answers {:ok, value} (#36).
+  defp ramped(theme, name, t) do
+    {:ok, literal} = Theme.ramp(theme, name, t)
+    literal
+  end
+
+  defp theme_resolved(theme, slot, mode) do
+    {:ok, resolved} = Theme.resolve(theme, slot, mode)
+    resolved
   end
 end

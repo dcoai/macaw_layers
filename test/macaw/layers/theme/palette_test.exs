@@ -61,17 +61,17 @@ defmodule Macaw.Layers.Theme.PaletteTest do
       label = %{fill: solid(:text), font: %{family: :font_family, size: :label_size}}
 
       for theme <- @themes do
-        assert Theme.style(theme, :axis) ==
+        assert styled(theme, :axis) ==
                  %{
                    stroke: solid(:axis),
                    fill: solid(:text),
                    font: %{family: :font_family, size: :font_size}
                  }
 
-        assert Theme.style(theme, :grid) == %{stroke: solid(:grid)}
-        assert Theme.style(theme, :label) == label
+        assert styled(theme, :grid) == %{stroke: solid(:grid)}
+        assert styled(theme, :label) == label
 
-        assert Theme.style(theme, :title) ==
+        assert styled(theme, :title) ==
                  %{label | font: %{family: :font_family, size: :title_size, weight: :bold}}
       end
     end
@@ -79,9 +79,9 @@ defmodule Macaw.Layers.Theme.PaletteTest do
     @tag verifies: "themes-palette-entries"
     test "the default :muted is the board's dim and :selected is heavier only" do
       for theme <- [Theme.default(), Theme.dark(), Theme.color_safe(), Theme.print()] do
-        assert Theme.style(theme, :muted) == %{opacity: 0.25}
+        assert styled(theme, :muted) == %{opacity: 0.25}
         # No color and no outline of its own, so a stroked mark keeps its paint.
-        assert Theme.style(theme, :selected) == %{stroke: %{width: 2}}
+        assert styled(theme, :selected) == %{stroke: %{width: 2}}
       end
     end
 
@@ -91,7 +91,7 @@ defmodule Macaw.Layers.Theme.PaletteTest do
 
       looks =
         for k <- 1..10,
-            s = Theme.style(theme, {:style, k}),
+            s = styled(theme, {:style, k}),
             do: {s.marker.shape, s.stroke[:dash]}
 
       assert length(Enum.uniq(looks)) == 10
@@ -101,15 +101,15 @@ defmodule Macaw.Layers.Theme.PaletteTest do
     test "each modifier changes one thing" do
       theme = Theme.default()
 
-      assert Theme.style(theme, :bold) == %{font: %{weight: :bold}}
-      assert Theme.style(theme, :italic) == %{font: %{style: :italic}}
-      assert Theme.style(theme, :thin) == %{stroke: %{width: 1}}
-      assert Theme.style(theme, :thick) == %{stroke: %{width: 3}}
-      assert Theme.style(theme, :dashed) == %{stroke: %{dash: "6 3"}}
-      assert Theme.style(theme, :dotted) == %{stroke: %{dash: "1 3", cap: :round}}
-      assert Theme.style(theme, :outline) == %{fill: %{type: :none}}
+      assert styled(theme, :bold) == %{font: %{weight: :bold}}
+      assert styled(theme, :italic) == %{font: %{style: :italic}}
+      assert styled(theme, :thin) == %{stroke: %{width: 1}}
+      assert styled(theme, :thick) == %{stroke: %{width: 3}}
+      assert styled(theme, :dashed) == %{stroke: %{dash: "6 3"}}
+      assert styled(theme, :dotted) == %{stroke: %{dash: "1 3", cap: :round}}
+      assert styled(theme, :outline) == %{fill: %{type: :none}}
 
-      for name <- @modifiers, do: assert(map_size(Theme.style(theme, name)) == 1)
+      for name <- @modifiers, do: assert(map_size(styled(theme, name)) == 1)
     end
   end
 
@@ -117,8 +117,8 @@ defmodule Macaw.Layers.Theme.PaletteTest do
     @tag verifies: "themes-palette-entries"
     test "a role's :cue is its dash and glyph, and a solid dash is no key" do
       for theme <- @themes, role <- @roles do
-        entry = Theme.style(theme, role)
-        cue = Theme.cue(role)
+        entry = styled(theme, role)
+        cue = cue_of(role)
         # The print theme hatches four role fills, in the role's color.
         hatched? = theme.name == "print" and role != "neutral"
         fill = if hatched?, do: Map.take(entry.fill, [:type, :color]), else: entry.fill
@@ -128,15 +128,15 @@ defmodule Macaw.Layers.Theme.PaletteTest do
         assert Map.get(entry.stroke, :dash) == cue.dash
       end
 
-      refute Map.has_key?(Theme.style(Theme.default(), :good).stroke, :dash)
+      refute Map.has_key?(styled(Theme.default(), :good).stroke, :dash)
     end
 
     @tag verifies: "themes-palette-entries"
     test "{:style, i} cycles over the style series as {:series, i} cycles over the colors" do
       theme = Theme.default()
-      assert Theme.style(theme, {:style, 1}) == Theme.style(theme, :style_1)
-      assert Theme.style(theme, {:style, 11}) == Theme.style(theme, :style_1)
-      assert Theme.style(theme, {:style, 23}) == Theme.style(theme, :style_3)
+      assert styled(theme, {:style, 1}) == styled(theme, :style_1)
+      assert styled(theme, {:style, 11}) == styled(theme, :style_1)
+      assert styled(theme, {:style, 23}) == styled(theme, :style_3)
     end
 
     @tag verifies: "themes-palette-entries"
@@ -146,23 +146,21 @@ defmodule Macaw.Layers.Theme.PaletteTest do
       theme = %{Theme.default() | styles: %{"style_1" => a, "style_2" => b}}
 
       assert Enum.take(Theme.style_names(theme), 3) == ["style_1", "style_2", "good"]
-      assert Theme.style(theme, {:style, 3}) == a
+      assert styled(theme, {:style, 3}) == a
       assert Theme.check(theme) == :ok
 
-      assert_raise ArgumentError, ~r/unknown palette style "style_3"/, fn ->
-        Theme.style(theme, :style_3)
-      end
+      assert Theme.style(theme, :style_3) == {:error, [{[], {:unknown_style, "style_3"}}]}
     end
 
     @tag verifies: "themes-palette-entries"
-    test "an unknown name, or a style index that is not a positive integer, raises" do
-      assert_raise ArgumentError, ~r/unknown palette style "sparkle" of theme "default"/, fn ->
-        Theme.style(Theme.default(), :sparkle)
-      end
+    test "an unknown name, or a style index that is not a positive integer, is a fault" do
+      assert Theme.style(Theme.default(), :sparkle) ==
+               {:error, [{[], {:unknown_style, "sparkle"}}]}
 
-      assert_raise ArgumentError, ~r/got \{:style, 0\}/, fn ->
-        Theme.style(Theme.default(), {:style, 0})
-      end
+      for bad <- [{:style, 0}, {:style, "1"}, 3, nil],
+          do: assert(Theme.style(Theme.default(), bad) == {:error, [{[], {:type, :style_name}}]})
+
+      assert Theme.format({[], {:unknown_style, "sparkle"}}) =~ "style_names/1"
     end
   end
 
@@ -171,9 +169,9 @@ defmodule Macaw.Layers.Theme.PaletteTest do
     test "a theme lacking a name takes the default theme's entry, whole" do
       theme = %{Theme.dark() | styles: %{"muted" => %{opacity: 0.5}}}
 
-      assert Theme.style(theme, :muted) == %{opacity: 0.5}
-      assert Theme.style(theme, :selected) == Theme.style(Theme.default(), :selected)
-      assert Theme.style(theme, :style_4) == Theme.style(Theme.default(), :style_4)
+      assert styled(theme, :muted) == %{opacity: 0.5}
+      assert styled(theme, :selected) == styled(Theme.default(), :selected)
+      assert styled(theme, :style_4) == styled(Theme.default(), :style_4)
       assert Theme.style_names(theme) == Theme.style_names(Theme.default())
     end
 
@@ -182,16 +180,16 @@ defmodule Macaw.Layers.Theme.PaletteTest do
       theme = %{Theme.default() | styles: nil}
 
       for name <- Theme.style_names(Theme.default()) do
-        assert Theme.style(theme, name) == Theme.style(Theme.default(), name)
+        assert styled(theme, name) == styled(Theme.default(), name)
       end
     end
 
     @tag verifies: "themes-palette-entries"
     test "new/1 and merge/2 merge styles key by key, as ramps and roles" do
       theme = Theme.merge!(Theme.dark(), styles: %{selected: %{stroke: %{width: 4}}})
-      assert Theme.style(theme, :selected) == %{stroke: %{width: 4}}
-      assert Theme.style(theme, :hover) == Theme.style(Theme.dark(), :hover)
-      assert Theme.style(Theme.new!(styles: [muted: %{opacity: 0.1}]), :muted) == %{opacity: 0.1}
+      assert styled(theme, :selected) == %{stroke: %{width: 4}}
+      assert styled(theme, :hover) == styled(Theme.dark(), :hover)
+      assert styled(Theme.new!(styles: [muted: %{opacity: 0.1}]), :muted) == %{opacity: 0.1}
     end
   end
 
@@ -411,5 +409,16 @@ defmodule Macaw.Layers.Theme.PaletteTest do
 
       assert {:error, {:color, "neutral"}, _} = Theme.check(theme)
     end
+  end
+
+  # The value of a theme query that answers {:ok, value} (#36).
+  defp cue_of(role) do
+    {:ok, cue} = Theme.cue(role)
+    cue
+  end
+
+  defp styled(theme, name) do
+    {:ok, style} = Theme.style(theme, name)
+    style
   end
 end
