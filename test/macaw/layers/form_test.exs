@@ -236,9 +236,10 @@ defmodule Macaw.Layers.FormTest do
     assert Form.to_map(%{caption: 1}, Card, vocabulary: words) == {:ok, %{"caption" => 1}}
 
     for bad <- [[keys: [:a]], %{keys: ["a"]}, %{words: [:a]}, %{atoms: [nil]}] do
-      assert_raise ArgumentError, ~r/vocabulary: is %\{keys: \[atom\], atoms: \[atom\]\}/, fn ->
-        Form.from_map(map, Card, vocabulary: bad)
-      end
+      fault = {:error, [{[:vocabulary], {:type, :vocabulary}}]}
+      assert Form.from_map(map, Card, vocabulary: bad) == fault
+      assert Form.to_map(%{caption: 1}, Card, vocabulary: bad) == fault
+      assert Form.read(json, Card, vocabulary: bad) == fault
     end
   end
 
@@ -385,6 +386,12 @@ defmodule Macaw.Layers.FormTest do
     assert module.write("$ratio") == %{"$ratio" => 1}
     assert module.literal() == %{"$ratio" => [1, 2]}
     assert_raise ArgumentError, ~r/"\$nope" is not a live tag/, fn -> module.write("$nope") end
+
+    # tag/3 is the value twin a computed tag's tag!/3 raises from.
+    assert Macaw.Layers.Tags.tag(Card.Tags, "$ratio", 1) == {:ok, %{"$ratio" => 1}}
+
+    assert Macaw.Layers.Tags.tag(Card.Tags, "$nope", 1) ==
+             {:error, [{[], {:unknown_tag, "$nope"}}]}
 
     assert_raise ArgumentError, ~r/a tag starts with a single \$/, fn ->
       Code.compile_string("""

@@ -65,6 +65,15 @@ spec-links:
     - elixir ci/spec_links.exs --self-test
     - elixir ci/spec_links.exs
 
+# Errors are values (spec/00 §3, #31): no raise, throw or exit in lib/ outside the
+# reasoned allowlist ci/raises_allowlist.exs (ci/raises.exs, the family's copy,
+# dco-tek/macaw/macaw#243).
+raises:
+  image: $ELIXIR_IMAGE
+  stage: check
+  script:
+    - elixir ci/raises.exs
+
 # No bare function_exported?/3 in lib/ (ci/callbacks.exs, spec/01 §9): it skips an
 # optional callback of a module not loaded yet.
 callbacks:

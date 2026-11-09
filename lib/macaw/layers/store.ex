@@ -15,7 +15,7 @@ defmodule Macaw.Layers.Store do
   or `{:error, …}` as every Macaw contract does.
   """
 
-  alias Macaw.Layers.{Bundle, Fault, Fragment, Vocabulary}
+  alias Macaw.Layers.{Bundle, Callback, Fault, Fragment, Vocabulary}
 
   @typedoc "A store's module and its context, or a bare module, whose context is `nil`."
   @type assign :: module() | {module(), term()}
@@ -79,25 +79,60 @@ defmodule Macaw.Layers.Store do
   # -- the types and their kinds -------------------------------------------------------------
 
   @doc """
-  The types, checked when a store is configured: each a fragment type, and no kind
-  declared by two of them. Raises `ArgumentError` naming both types and the kind.
+  The types, checked when a store is configured: `{:ok, types}`, or every fault by its
+  index: `{:type, :fragment_type}` for one that is not a module with `kinds/0`, and
+  `{:duplicate_kind, kind, other}` for a kind an earlier type declares too.
+  `{:type, :list}` at the root for types that are not a list.
+
+      iex> Macaw.Layers.Store.check_types([Macaw.Layers.Theme.Document, :nope])
+      {:error, [{[1], {:type, :fragment_type}}]}
+  """
+  @spec check_types(term()) :: {:ok, [module()]} | {:error, [Fault.t(), ...]}
+  def check_types(types) when is_list(types) do
+    {_seen, faults} =
+      types
+      |> Enum.with_index()
+      |> Enum.reduce({%{}, []}, fn {type, i}, {seen, faults} ->
+        if fragment_type?(type),
+          do: kinds_of(type, i, seen, faults),
+          else: {seen, [{[i], {:type, :fragment_type}} | faults]}
+      end)
+
+    case faults do
+      [] -> {:ok, types}
+      faults -> {:error, Fault.sort(faults)}
+    end
+  end
+
+  def check_types(_types), do: {:error, [{[], {:type, :list}}]}
+
+  @doc """
+  `check_types/1`'s types, for a store configured in code. Raises `ArgumentError` with
+  every fault, where `check_types/1` answers them.
   """
   @spec check_types!([module()]) :: [module()]
-  def check_types!(types) when is_list(types) do
-    Enum.reduce(types, %{}, fn type, seen ->
-      Enum.reduce(type.kinds(), seen, fn kind, seen ->
-        case Map.fetch(seen, kind) do
-          {:ok, other} ->
-            raise ArgumentError,
-                  "#{inspect(other)} and #{inspect(type)} both declare the kind #{inspect(kind)}"
+  def check_types!(types) do
+    case check_types(types) do
+      {:ok, types} ->
+        types
 
-          :error ->
-            Map.put(seen, kind, type)
-        end
-      end)
+      {:error, faults} ->
+        raise ArgumentError,
+              "the store's types: " <>
+                Enum.map_join(faults, "; ", &Fault.format(&1, root: "types"))
+    end
+  end
+
+  defp fragment_type?(type),
+    do: is_atom(type) and Code.ensure_loaded?(type) and Callback.exported?(type, :kinds, 0)
+
+  defp kinds_of(type, i, seen, faults) do
+    Enum.reduce(type.kinds(), {seen, faults}, fn kind, {seen, faults} ->
+      case Map.fetch(seen, kind) do
+        {:ok, other} -> {seen, [{[i], {:duplicate_kind, kind, other}} | faults]}
+        :error -> {Map.put(seen, kind, type), faults}
+      end
     end)
-
-    types
   end
 
   @doc "Every kind of the store's types (an assign, or the types themselves), sorted."

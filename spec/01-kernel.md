@@ -76,7 +76,7 @@ reading 2 000 fresh strings through fetch/2 and read/2 makes none of them an ato
 - **Every fault is reported, never just the first.** A reader collects them all.
 - **Faults are ordered by path:** `Macaw.Layers.Fault.sort/1` sorts by the path in Erlang term order, keeping the reader's order among faults at the same path.
 - **One formatter words every fault,** `Macaw.Layers.Fault.format/2`, as `path: words`.
-  - `format_path/2` spells a path as a person reads it: keys joined by `.`, an index as `[i]`, so `[:marks, 0, :channels]` is `marks[0].channels`. The empty path is the root, named by the option `root:` (default `"document"`; visualize's designs name it `"design"`).
+  - `format_path/2` spells a path as a person reads it: keys joined by `.`, an index as `[i]`, so `[:marks, 0, :channels]` is `marks[0].channels`. The empty path is the root, named by the option `root:` (default `"document"`; visualize's designs name it `"design"`). A path comes from input and may hold any term: an element that is no key or index (a list, a map, a PID) is shown with `inspect/1`, so spelling a path never fails (#35).
   - The kernel words its own reasons, listed below. Any other reason is the document type's: `format/2` passes it to the function given as `words:`, and without one it is shown with `inspect/1`. A formatter never fails on a reason it does not know.
 
 The kernel's reasons and their words:
@@ -94,15 +94,17 @@ The kernel's reasons and their words:
 | `{:json, message}` | JSON does not parse: *message* |
 | `{:unknown_tag, tag}` | *tag* is not a tag this document reads |
 | `{:retired_tag, tag, why}` | *tag* *why* |
+| `:not_data` | is not data, so it has no digest: a function, a PID, a reference, a port or an improper list (§7) |
+| `{:duplicate_kind, kind, other}` | declares the kind *kind*, which *other* declares too ([03 §1](03-stores.md#stores-behavior)) |
 
-The types the kernel words in `{:type, type}`: `:string` (a string), `:name` (a name: a non-empty string), `:integer` (an integer), `:non_neg_integer` (a non-negative integer), `:pos_integer` (a positive integer), `:number` (a number), `:positive` (a positive number), `:boolean` (true or false), `:map` (a map), `:list` (a list), `:term` (a value with a document form: no function, PID, reference, port, tuple or struct), `:time` (an ISO 8601 time in UTC), `{:enum, allowed}` (one of *allowed*), `{:list, t}` (a list of *t*), `{:map, t}` (a map from names to *t*), `{:node, kind}` (a *kind* node), and `{:one_of, types}` (each type's words joined by ` or `). A compound type whose part the kernel does not word is the document type's to word whole.
+The types the kernel words in `{:type, type}`: `:string` (a string), `:name` (a name: a non-empty string), `:integer` (an integer), `:non_neg_integer` (a non-negative integer), `:pos_integer` (a positive integer), `:number` (a number), `:positive` (a positive number), `:boolean` (true or false), `:map` (a map), `:list` (a list), `:term` (a value with a document form: no function, PID, reference, port, tuple or struct), `:time` (an ISO 8601 time in UTC), `{:enum, allowed}` (one of *allowed*), `{:list, t}` (a list of *t*), `{:map, t}` (a map from names to *t*), `{:node, kind}` (a *kind* node), `:url_policy` (a Macaw.Layers.Url.Policy), `:vocabulary` (%{keys: [atom], atoms: [atom]}), `:vocabularies` (a map from the store's types to vocabularies), `:fragment_type` (a fragment type: a module with kinds/0), and `{:one_of, types}` (each type's words joined by ` or `). A compound type whose part the kernel does not word is the document type's to word whole.
 
 ```test:faults-sort
 sort/1 orders faults by path, keys and indexes mixed, and keeps the given order of faults at one path; it is total over generated paths
 ```
 
 ```test:faults-path
-format_path/2 spells [:marks, 0, :channels] as marks[0].channels, [:frames, "main", "wdth"] as frames.main.wdth, and [] as the root option, "document" by default
+format_path/2 spells [:marks, 0, :channels] as marks[0].channels, [:frames, "main", "wdth"] as frames.main.wdth, and [] as the root option, "document" by default; an element that is no key or index is shown with inspect/1, never raising
 ```
 
 ```test:faults-words
@@ -186,7 +188,7 @@ Faults from one gate stop the gates after it: a document over a limit is not dec
 | `items` | `100_000` | the entries any one object or array holds |
 
 - **A host may tighten every limit,** by `limits:` in `gates/3`'s and `read/3`'s options; a limit it does not name keeps its default. `Limits.new/1` answers `{:ok, limits}` or every fault of the given limits by name: a plain value above the default, `{:limit_loosened, default}` (a host can't loosen a sanity limit by mistake); a value that is neither a positive integer nor `{:raise, max}`, `{:limit_value, default}`; a raise not above the default, `{:limit_not_raised, default}`; and a name that is not a limit, `:unknown_key`. `Limits.new!/1` raises `ArgumentError` exactly there, for limits written in code. A reader given limits it can't build answers their faults under `[:limits]` before reading anything.
-- **A host may raise a limit only by naming the raise,** per limit: `limits: [items: {:raise, 500_000}]`. The host knows its inputs are trusted and large (a bundle import of a whole library); Macaw knows only generic sanity values. A raise not above the default raises `ArgumentError`, so a raise always says what it is, and a document over the raised value is still refused with the same `{:limit, name, max, given}` fault.
+- **A host may raise a limit only by naming the raise,** per limit: `limits: [items: {:raise, 500_000}]`. The host knows its inputs are trusted and large (a bundle import of a whole library); Macaw knows only generic sanity values. A raise not above the default is `{:limit_not_raised, default}`, so a raise always says what it is, and a document over the raised value is still refused with the same `{:limit, name, max, given}` fault.
 - **Depth:** a container beyond the limit is reported once, at its own path, as `{path, {:limit, :depth, max, max + 1}}`, and nothing inside it is walked.
 - **Items:** a container over the limit is reported at its own path as `{path, {:limit, :items, max, given}}`. The scan stops once a container holds one entry more than the limit, so its *given* is `max + 1`; the walk of a map form counts every entry. A key that appears twice in one object is counted twice by the scan, as the document holds it twice.
 
@@ -229,7 +231,7 @@ Limits.new/1 tightens a named limit and keeps the rest at their defaults; a loos
 ```
 
 ```test:gates-limits-raise
-{:raise, max} raises a named limit above its default, so a document over the default and under the raise is read and one over the raise is the limit fault; a raise not above the default, or not an integer, raises ArgumentError
+{:raise, max} raises a named limit above its default, so a document over the default and under the raise is read and one over the raise is the limit fault; a raise not above the default, or not an integer, is a fault by the limit's name
 ```
 
 ```test:gates-unknown-keys
@@ -254,10 +256,10 @@ A document type implements the behavior `Macaw.Layers.Form`:
 - optionally, `encode_value/1` and `decode_value/2`, for values of its own (a struct, a tuple), written under its own live tags;
 - optionally, `name_map?(path) :: boolean`, whether the map at `path` is a **name map**, whose keys are names, never the type's keys. `path` is from the document's root as the value holds it: atom keys, string names and list indexes. A fragment type answers with `Macaw.Layers.Fragment.name_map?/2`, from its specs ([02 §9](02-fragments.md#fragments-forms)). A type without it has no name maps: every map is a node.
 
-**The reader's vocabulary.** The codec and the reader take `vocabulary: %{keys: [atom], atoms: [atom]}` (`to_map/3`, `from_map/3`, `to_json/3`, `read/3`), the words an adopter registers beyond the type's own, given by code and never by a document. They are merged over the type's tables, `keys` over `keys/0` and `atoms` over `atoms/0`, for that call alone: a key spelled like one of them reads as its atom, and a `$atom` spelling one reads as it; without them the key stays its string and the `$atom` is `{path, {:unknown_atom, spelling}}`, naming the spelling: the type's atom table is the whole document's, not the position's, so the reader lists none of it, and which values a position takes is the type's own check. No atom is made from the document beyond those tables. A value built in Elixir keeps every word as given, whatever the tables: the vocabulary bounds what reading an encoding may make, never what a value may hold. A `vocabulary:` that is not a map of `:keys` and `:atoms` to lists of atoms raises `ArgumentError`.
+**The reader's vocabulary.** The codec and the reader take `vocabulary: %{keys: [atom], atoms: [atom]}` (`to_map/3`, `from_map/3`, `to_json/3`, `read/3`), the words an adopter registers beyond the type's own, given by code and never by a document. They are merged over the type's tables, `keys` over `keys/0` and `atoms` over `atoms/0`, for that call alone: a key spelled like one of them reads as its atom, and a `$atom` spelling one reads as it; without them the key stays its string and the `$atom` is `{path, {:unknown_atom, spelling}}`, naming the spelling: the type's atom table is the whole document's, not the position's, so the reader lists none of it, and which values a position takes is the type's own check. No atom is made from the document beyond those tables. A value built in Elixir keeps every word as given, whatever the tables: the vocabulary bounds what reading an encoding may make, never what a value may hold. A `vocabulary:` that is not a map of `:keys` and `:atoms` to lists of atoms is `{:type, :vocabulary}` at `[:vocabulary]`, before anything is read.
 
 ```test:forms-vocabulary
-a word outside the type's tables reads as its atom with vocabulary: naming it and is the unknown-atom fault naming its spelling (a $atom) or its string (a key) without it, and no atom is made either way; to_map/3 writes an atom key the vocabulary names and refuses it as :unknown_key without; a malformed vocabulary raises
+a word outside the type's tables reads as its atom with vocabulary: naming it and is the unknown-atom fault naming its spelling (a $atom) or its string (a key) without it, and no atom is made either way; to_map/3 writes an atom key the vocabulary names and refuses it as :unknown_key without; a malformed vocabulary is a fault at [:vocabulary] from every call that takes it
 ```
 
 **The kernel's terms:**
@@ -340,8 +342,8 @@ The canonical encoding is one version byte, `1`, then the term, every part tagge
 - **Key order never matters,** and different terms have different encodings: `1` and `1.0`, `0.0` and `-0.0` (as under `===`), `:a` and `"a"`, `{:a}` and `[:a]`, a map holding `nil` and one lacking the key.
 - **A struct is its canonical term** (`Macaw.Layers.Digest.canonical/1`), encoded in its place wherever it appears, nested in maps, lists and tuples too. The fallback, for every struct whose type doesn't implement the protocol, is its map, `__struct__` and all. So a `DateTime` carries its zone, offset and precision, two `DateTime`s at one instant in different zones differ, and a struct differs from its bare map.
 - **A struct whose fields are a layout of its contents implements the protocol,** answering the term its identity is (a chunked table, its columns' values whatever the chunks), so equal values laid out differently get one digest. The answer must be data and is encoded as any term is, a struct in it by its own canonical term. No struct in the library implements it, so no digest the kernel made before the hook changes.
-- **The encoding is exposed:** `Document.encode/1` is a term's encoding without the version byte, and `Document.encoding_version/0` that byte, so `digest(t)` is the SHA-256 of `encoding_version()` followed by `encode(t)`. A type whose canonical term is large hashes its parts as it goes and gets the same digest, with no second encoder of its own.
-- **A term that is not data raises `ArgumentError`,** naming it: a function, a PID, a reference, a port, an improper list.
+- **The encoding is exposed:** `Document.encode/1` is a term's encoding without the version byte, `{:ok, iodata}`, and `Document.encoding_version/0` that byte, so `digest(t)` is the SHA-256 of `encoding_version()` followed by `encode(t)`'s bytes. A type whose canonical term is large hashes its parts as it goes and gets the same digest, with no second encoder of its own.
+- **A term that is not data is a fault, never a raise** (#35): a function, a PID, a reference, a port or an improper list is `:not_data` at its path, every one, and `digest/1` and `encode/1` answer `{:error, faults}` (a map key that is not data at its entry's path). `digest/1` answers `{:ok, digest}` otherwise. `digest!/1` and `encode!/1` raise `ArgumentError` there, naming the paths, for a value the caller built and knows is data.
 
 Records, base renders and bundles cite a value by its digest. **The canonical encoding is part of the kernel's contract.** Changing it changes every digest, so it changes only with a new major version. Its version byte is what such a change would move.
 
@@ -362,7 +364,7 @@ a struct implementing the protocol digests as its canonical term, alone and nest
 ```
 
 ```test:digest-not-data
-a function, a PID, a reference, an improper list and a map holding a PID each raise ArgumentError
+a function, a PID, a reference and an improper list are each :not_data at the root, and every term that is not data in a map, a list and a tuple, keys too, is :not_data at its path, all at once; digest!/1 and encode!/1 raise naming the paths
 ```
 
 ## 8. Untrusted strings {#kernel-untrusted}
@@ -379,7 +381,7 @@ A document may come from a tenant or a store, so a string it holds that is writt
 | `:class` | one or more CSS class names separated by spaces, each `-?[_a-zA-Z][_a-zA-Z0-9-]*` | anything else: the empty string and a non-string among them |
 | `:identifier` | one CSS identifier, `-?[_a-zA-Z][_a-zA-Z0-9-]*`, for a type's own names written into CSS (an adopter's keyframes) | anything else |
 
-**The kernel's own untrusted text is a theme's** ([04 §2](04-themes.md#themes-theme)): its `font_family`, and in each of its own palette entries (a node, or each node of a list entry, at its index) a string `font.family` and a `class`. A theme document refuses each at its path (`[:theme, :font_family]`, `[:theme, :styles, name, :font, :family]`, `[:theme, :styles, name, i, :class]`) beside its contract faults; `Theme.new/1` and `merge/2` raise `ArgumentError` naming the path and the rule. A theme's `defaults` is an adopter's node, not read by the kernel: the adopter judges what it writes from it with these checks. `Fault.format/2` words the faults.
+**The kernel's own untrusted text is a theme's** ([04 §2](04-themes.md#themes-theme)): its `font_family`, and in each of its own palette entries (a node, or each node of a list entry, at its index) a string `font.family` and a `class`. A theme document refuses each at its path (`[:theme, :font_family]`, `[:theme, :styles, name, :font, :family]`, `[:theme, :styles, name, i, :class]`) beside its contract faults, and `Theme.new/1` and `merge/2` answer the same faults (`new!/1` and `merge!/2` raise naming the path and the rule). A theme's `defaults` is an adopter's node, not read by the kernel: the adopter judges what it writes from it with these checks. `Fault.format/2` words the faults.
 
 **Escaped where written.** A writer never relies on the reader. The theme's stylesheet (`Macaw.Layers.Theme.Sheet`) writes `<`, `>`, `;`, `{`, `}`, `\` and every control character in a value as CSS escapes (`;` as `\3B `, a line break as `\A `), so a value never ends its declaration or its rule, nor a `<style>` around the sheet. Quotes are written as they are, since a family list needs them; the reader refuses one left open. Strings written into HTML (the core's cells, its built-in table) are escaped by HEEx and `Phoenix.HTML`.
 
@@ -388,7 +390,7 @@ font_family?/1 passes a family list with quotes and commas, and refuses markup, 
 ```
 
 ```test:untrusted-text-theme
-a theme document refuses an unsafe font_family, palette font.family (in a node and in a list entry) and class at their paths, the JSON form of an injection too; Theme.new/1 raises naming the path; every built-in theme passes
+a theme document refuses an unsafe font_family, palette font.family (in a node and in a list entry) and class at their paths, the JSON form of an injection too; Theme.new/1 answers the fault at the path; every built-in theme passes
 ```
 
 ```test:untrusted-text-escape
@@ -450,7 +452,7 @@ a document holding a URL digests alike for the same text and subdomains, and apa
 | `:data_type` | is a `data:` URL of a type the policy does not allow |
 | `:host` | has no host, or a host the policy does not list; a `{s}` host is checked once for each of its subdomains, and refused if any one is |
 
-**Every URL a value holds is held to it.** `Policy.check(value, policy)` walks the value, its maps, lists, tuples and structs, and gives `{path, {:url, reason}}` for each URL the policy refuses, ordered by path. `Form.read/3` takes `urls:`, the policy, and runs `check/2` last, once the type has judged the value; without `urls:` it reads under the empty policy, `Policy.new([])`'s, so a document from elsewhere uses no URL its host has not allowed. A `urls:` that is not a policy raises `ArgumentError`. A document holding no URL reads as it did. Like a structural refusal, a policy's fault names the path and the reason, **never the URL**, and `Fault.format/2` words it.
+**Every URL a value holds is held to it.** `Policy.check(value, policy)` walks the value, its maps, lists, tuples and structs, and gives `{path, {:url, reason}}` for each URL the policy refuses, ordered by path. `Form.read/3` takes `urls:`, the policy, and runs `check/2` last, once the type has judged the value; without `urls:` it reads under the empty policy, `Policy.new([])`'s, so a document from elsewhere uses no URL its host has not allowed. A `urls:` that is not a policy is `{:type, :url_policy}` at `[:urls]`, before anything is read. A document holding no URL reads as it did. Like a structural refusal, a policy's fault names the path and the reason, **never the URL**, and `Fault.format/2` words it.
 
 ```test:url-policy-rules
 https passes and javascript, file, ftp and a relative URL do not; data is png, jpeg or webp and only the types named, never svg; http passes only where the policy allows it, and narrowing cannot loosen that; a host list, its *.domain and its {s} checked per subdomain, case aside, an IPv6 literal, and a read narrowing it; a refusal names the path and the reason, never the URL
@@ -461,7 +463,7 @@ new([]) allows nothing and new/1 normalizes hosts; an unknown key, a scheme or d
 ```
 
 ```test:url-policy-read
-read/3 without urls: refuses every URL, reads it under a policy that allows it, raises on a urls: that is no policy, and reads a document with no URL as it did; check/2 finds every URL in maps, lists, tuples and structs, ordered by path
+read/3 without urls: refuses every URL, reads it under a policy that allows it, refuses a urls: that is no policy as a fault at [:urls], and reads a document with no URL as it did; check/2 finds every URL in maps, lists, tuples and structs, ordered by path
 ```
 
 ## 9. Optional callbacks {#kernel-callbacks}

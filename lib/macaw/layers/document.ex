@@ -89,8 +89,8 @@ defmodule Macaw.Layers.Document do
   The encoding is part of the kernel's contract: changing it changes every digest, so it
   changes only with a new major version.
 
-  Raises `ArgumentError` for a term that is not data: a function, a PID, a reference, a
-  port or an improper list.
+  `{:ok, digest}`, or a term that is not data (a function, a PID, a reference, a port or an
+  improper list) as `:not_data` at its path, every one. `digest!/1` raises there instead.
 
       iex> Macaw.Layers.Document.digest(%{b: 1, a: [true, nil]}) ==
       ...>   Macaw.Layers.Document.digest(%{a: [true, nil], b: 1})
@@ -98,13 +98,24 @@ defmodule Macaw.Layers.Document do
 
       iex> Macaw.Layers.Document.digest(%{v: 1}) == Macaw.Layers.Document.digest(%{v: 1.0})
       false
+
+      iex> Macaw.Layers.Document.digest(%{rows: [1, [2 | 3]]})
+      {:error, [{[:rows, 1], :not_data}]}
   """
-  @spec digest(term()) :: String.t()
+  @spec digest(term()) :: {:ok, String.t()} | {:error, [Fault.t(), ...]}
   def digest(value) do
-    :sha256
-    |> :crypto.hash([encoding_version() | encode(value)])
-    |> Base.encode16(case: :lower)
+    with {:ok, bytes} <- encode(value), do: {:ok, hash(bytes)}
   end
+
+  @doc """
+  `digest/1`'s digest, for a value the caller built and knows is data. Raises
+  `ArgumentError` naming every term that is not, where `digest/1` answers them.
+  """
+  @spec digest!(term()) :: String.t()
+  def digest!(value), do: value |> encode!() |> hash()
+
+  defp hash(bytes),
+    do: :sha256 |> :crypto.hash([encoding_version() | bytes]) |> Base.encode16(case: :lower)
 
   @doc """
   The canonical encoding's version byte, which `digest/1` hashes ahead of `encode/1`'s
@@ -120,61 +131,121 @@ defmodule Macaw.Layers.Document do
 
       iex> alias Macaw.Layers.Document
       iex> value = %{b: 1, a: [true, nil]}
-      iex> :crypto.hash(:sha256, [Document.encoding_version() | Document.encode(value)])
-      ...> |> Base.encode16(case: :lower) == Document.digest(value)
+      iex> {:ok, bytes} = Document.encode(value)
+      iex> {:ok, :crypto.hash(:sha256, [Document.encoding_version() | bytes])
+      ...>  |> Base.encode16(case: :lower)} == Document.digest(value)
       true
 
-  Raises `ArgumentError` for a term that is not data, as `digest/1` does.
+  `{:ok, iodata}`, or every term that is not data as `:not_data` at its path, as
+  `digest/1` answers them. `encode!/1` raises there instead.
   """
-  @spec encode(term()) :: iodata()
-  def encode(atom) when is_atom(atom), do: sized(?a, Atom.to_string(atom))
-  def encode(binary) when is_binary(binary), do: sized(?b, binary)
-  def encode(int) when is_integer(int), do: sized(?i, Integer.to_string(int))
-  def encode(float) when is_float(float), do: [?f | <<float::float-64>>]
+  @spec encode(term()) :: {:ok, iodata()} | {:error, [Fault.t(), ...]}
+  def encode(term) do
+    case enc(term, []) do
+      {:not_data, paths} ->
+        {:error, paths |> Enum.map(&{Enum.reverse(&1), :not_data}) |> Fault.sort()}
 
-  def encode(bits) when is_bitstring(bits) do
+      bytes ->
+        {:ok, bytes}
+    end
+  end
+
+  @doc """
+  `encode/1`'s encoding, for a term the caller built and knows is data. Raises
+  `ArgumentError` naming every term that is not, where `encode/1` answers them.
+  """
+  @spec encode!(term()) :: iodata()
+  def encode!(term) do
+    case encode(term) do
+      {:ok, bytes} ->
+        bytes
+
+      {:error, faults} ->
+        raise ArgumentError,
+              "not data, so it has no digest, at " <>
+                Enum.map_join(faults, ", ", fn {path, _} ->
+                  Fault.format_path(path, root: "the value")
+                end)
+    end
+  end
+
+  # The bytes, or `{:not_data, paths}`, each path reversed. A tuple is never iodata, so the
+  # two can't be confused; the bytes are the same however the iodata nests.
+  defp enc(atom, _path) when is_atom(atom), do: sized(?a, Atom.to_string(atom))
+  defp enc(binary, _path) when is_binary(binary), do: sized(?b, binary)
+  defp enc(int, _path) when is_integer(int), do: sized(?i, Integer.to_string(int))
+  defp enc(float, _path) when is_float(float), do: [?f | <<float::float-64>>]
+
+  defp enc(bits, _path) when is_bitstring(bits) do
     size = bit_size(bits)
     [?s, <<size::64>>, <<bits::bitstring, 0::size(8 - rem(size, 8))>>]
   end
 
-  def encode(list) when is_list(list),
-    do: [?l, <<length_of(list, list, 0)::64>> | elements(list)]
-
-  def encode(tuple) when is_tuple(tuple),
-    do: [?t, <<tuple_size(tuple)::64>> | tuple |> Tuple.to_list() |> elements()]
-
-  # A struct is its canonical term; one that answers itself (the fallback) is its map.
-  def encode(%_{} = struct) do
-    case Macaw.Layers.Digest.canonical(struct) do
-      ^struct -> map(struct)
-      canonical -> encode(canonical)
+  defp enc(list, path) when is_list(list) do
+    case length_of(list, 0) do
+      :improper -> {:not_data, [path]}
+      n -> elements([?l, <<n::64>>], list, path)
     end
   end
 
-  def encode(map) when is_map(map), do: map(map)
+  defp enc(tuple, path) when is_tuple(tuple),
+    do: elements([?t, <<tuple_size(tuple)::64>>], Tuple.to_list(tuple), path)
 
-  def encode(other), do: not_data(other)
+  # A struct is its canonical term; one that answers itself (the fallback) is its map.
+  defp enc(%_{} = struct, path) do
+    case Macaw.Layers.Digest.canonical(struct) do
+      ^struct -> map(struct, path)
+      canonical -> enc(canonical, path)
+    end
+  end
 
-  defp map(map) do
-    entries =
+  defp enc(map, path) when is_map(map), do: map(map, path)
+  defp enc(_other, path), do: {:not_data, [path]}
+
+  # A key that is not data is named at its own entry's path.
+  defp map(map, path) do
+    {entries, bad} =
       map
       |> :maps.to_list()
-      |> Enum.map(fn {k, v} -> {IO.iodata_to_binary(encode(k)), v} end)
-      |> Enum.sort_by(&elem(&1, 0))
-      |> Enum.map(fn {k, v} -> [k | encode(v)] end)
+      |> Enum.map_reduce([], fn {k, v}, bad ->
+        at = [k | path]
 
-    [?m, <<map_size(map)::64>> | entries]
+        case {enc(k, at), enc(v, at)} do
+          {{:not_data, _}, _} -> {nil, [at | bad]}
+          {_, {:not_data, paths}} -> {nil, paths ++ bad}
+          {key, value} -> {{IO.iodata_to_binary(key), value}, bad}
+        end
+      end)
+
+    case bad do
+      [] ->
+        sorted = entries |> Enum.sort_by(&elem(&1, 0)) |> Enum.map(fn {k, v} -> [k | v] end)
+        [?m, <<map_size(map)::64>> | sorted]
+
+      bad ->
+        {:not_data, bad}
+    end
   end
 
   defp sized(tag, bytes), do: [tag, <<byte_size(bytes)::64>> | bytes]
 
-  defp elements(list), do: Enum.map(list, &encode/1)
+  defp elements(head, list, path) do
+    {parts, {_i, bad}} =
+      Enum.map_reduce(list, {0, []}, fn element, {i, bad} ->
+        case enc(element, [i | path]) do
+          {:not_data, paths} -> {[], {i + 1, paths ++ bad}}
+          bytes -> {bytes, {i + 1, bad}}
+        end
+      end)
+
+    case bad do
+      [] -> [head | parts]
+      bad -> {:not_data, bad}
+    end
+  end
 
   # A proper list's length; an improper tail is not data.
-  defp length_of([_ | tail], list, n), do: length_of(tail, list, n + 1)
-  defp length_of([], _list, n), do: n
-  defp length_of(_tail, list, _n), do: not_data(list)
-
-  defp not_data(term),
-    do: raise(ArgumentError, "not data, so it has no digest: #{inspect(term)}")
+  defp length_of([_ | tail], n), do: length_of(tail, n + 1)
+  defp length_of([], n), do: n
+  defp length_of(_tail, _n), do: :improper
 end

@@ -18,12 +18,26 @@ It knows nothing of pages, components, state or data. Those belong to `macaw_com
 - **Each value has one form.** A name is a string; a literal color is `%Color{}` ([04 §1](04-themes.md#themes-color)); a theme's names are strings ([04 §2.1](04-themes.md#themes-slots)). No value is held in two spellings, so equality, digests and lookups need no either-way search.
 - **JSON is an adapter at the edge.** `Macaw.Layers.Form` writes and reads the map and JSON forms, with the gates, the version line, the tag table and the reader's vocabulary ([01 §6](01-kernel.md#kernel-forms)); what an encoding cannot write, or what reading one may make (an atom), is the adapter's limit, never the value's.
 
-## 3. Dependencies {#layers-dependencies}
+## 3. Errors are values {#layers-errors}
+
+**A failure is answered as a value, and a raise is asked for by name** (#31, dco-tek/macaw/macaw#243, from v0.5.0), as in every Macaw library ([macaw_compose 00 §4.3](https://github.com/dcoai/macaw/blob/main/spec/00-overview.md#core-errors)):
+- **Every public function that can fail on its input** (a document, a value to digest, a theme's fields, a host's limits, URL policy, vocabulary or store types) answers `{:ok, value}` or `{:error, faults}`, every fault by path, or `:ok`. A host decides what a failure means; a wrong document never crashes it.
+- **A function raises only as the `!` twin** of a value-answering function of the same name and arity (`Theme.new!/1` beside `new/1`, `Document.digest!/1` beside `digest/1`, `Store.check_types!/1` beside `check_types/1`), so a caller who wants the raise, a theme or a policy written in code, asks for it by name.
+- **Nothing raises, throws or exits on input a document or a host controls,** implicit raises included: a fault's path from a document is shown as its term when it is no name ([01 §3](01-kernel.md#kernel-faults)), a reader's options are judged before anything is read, and a value that isn't data has no digest as a fault ([01 §7](01-kernel.md#kernel-digest)).
+- **Compile time is the compiler's.** A tag table's literal tag that isn't live, and `~RGB` text that isn't a color, are a `CompileError` where they are written: no input reaches them.
+- **A callback an adopter supplies** (a type's `validate/1`, a struct's canonical term) may raise; the kernel never catches it with `try/rescue`.
+- **Enforced in CI:** `ci/raises.exs`, the family's copy, finds every explicit `raise`, `throw` and `exit` in `lib/` and fails on one outside `ci/raises_allowlist.exs`, which names each by function with its class (`:bang`, `:compile`, `:mix_task`, `:invariant`) and reason, defaults to `[]`, and fails on a stale entry. Implicit raises are guarded by property tests: over generated malformed input, `Form.read/3`, `Bundle.from_json/3` and `from_map/3`, `Document.digest/1` and `Fault.format/2` answer a value.
+
+```test:layers-errors-values
+over generated malformed JSON, map forms, options and terms, Form.read/3, Bundle.from_json/3 and from_map/3 answer {:ok, _} or {:error, faults}, Document.digest/1 answers {:ok, _} or :not_data faults, and Fault.format/2 words every fault they give, never a raise
+```
+
+## 4. Dependencies {#layers-dependencies}
 
 
 None at runtime beyond Elixir (1.18 or newer, for its built-in `JSON`) and OTP. There is no Phoenix and no other Macaw library, so an adopter using no other Macaw library (visualize, standalone) can depend on it alone. In dev and test only: `stream_data` for properties and `surfex`, which keeps spec, tests and code aligned.
 
-## 4. Order of work {#layers-order}
+## 5. Order of work {#layers-order}
 
 Built in the family's order of work ([macaw_compose 00 §5](https://github.com/dcoai/macaw/blob/main/spec/00-overview.md#overview-order)), which puts first what adopters consume:
 1. **the document kernel** (step 2, macaw_compose#56): names, vocabularies and faults (#95), version lines (#96), the gates (#97), the forms (#98) and the digest (#99), tagged v0.1.0; then untrusted strings and the URL policy (#100, done in macaw_layers#25–#27);

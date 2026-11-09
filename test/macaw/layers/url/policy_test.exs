@@ -190,9 +190,12 @@ defmodule Macaw.Layers.Url.PolicyTest do
     assert Form.read(json, Page) == {:error, [{[:url], {:url, :scheme}}]}
     assert {:ok, %{url: %Url{text: "https://a.example/"}}} = Form.read(json, Page, urls: @https)
 
-    assert_raise ArgumentError, ~r/urls:/, fn ->
-      Form.read(json, Page, urls: [schemes: ["https"]])
-    end
+    # A non-policy is refused before anything is read, with a bad vocabulary beside it.
+    assert Form.read(json, Page, urls: [schemes: ["https"]]) ==
+             {:error, [{[:urls], {:type, :url_policy}}]}
+
+    assert Form.read(json, Page, urls: nil, vocabulary: :none) ==
+             {:error, [{[:urls], {:type, :url_policy}}, {[:vocabulary], {:type, :vocabulary}}]}
 
     # A document holding no URL reads as it did, with no policy given.
     assert Form.read(~s({"$version": 1, "title": "Sales"}), Page) == {:ok, %{title: "Sales"}}

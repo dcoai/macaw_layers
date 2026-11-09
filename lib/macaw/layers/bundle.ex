@@ -126,8 +126,11 @@ defmodule Macaw.Layers.Bundle do
         types,
         opts \\ []
       ) do
-    words = vocabularies(opts, types)
+    with {:ok, words} <- vocabularies(opts, types),
+         do: write(provenance, entries, snapshot, types, words)
+  end
 
+  defp write(provenance, entries, snapshot, types, words) do
     {written, faults} =
       entries
       |> Enum.with_index()
@@ -159,21 +162,15 @@ defmodule Macaw.Layers.Bundle do
     with {:ok, map} <- to_map(bundle, types, opts), do: {:ok, JSON.encode!(map)}
   end
 
-  # Each type's vocabulary (`Macaw.Layers.Form.read/3`'s `vocabulary:`), by type: a type
-  # the store does not have is a mistake in the caller's code, so it raises.
+  # Each type's vocabulary (`Macaw.Layers.Form.read/3`'s `vocabulary:`), by type. A type
+  # the store does not have is `{:type, :vocabularies}` at `[:vocabularies]`, judged before
+  # anything is read; each vocabulary is judged by the entry's reader.
   defp vocabularies(opts, types) do
     words = Keyword.get(opts, :vocabularies, %{})
 
-    if not (is_map(words) and not is_struct(words) and
-              Enum.all?(Map.keys(words), &(&1 in types))),
-       do:
-         raise(
-           ArgumentError,
-           "vocabularies: is a map from types of #{inspect(types)} to vocabularies, " <>
-             "got #{inspect(words)}"
-         )
-
-    words
+    if is_map(words) and not is_struct(words) and Enum.all?(Map.keys(words), &(&1 in types)),
+      do: {:ok, words},
+      else: {:error, [{[:vocabularies], {:type, :vocabularies}}]}
   end
 
   defp vocabulary(words, type), do: [vocabulary: Map.get(words, type, %{})]
@@ -219,7 +216,8 @@ defmodule Macaw.Layers.Bundle do
   `types` are a store's; `limits:` as `Macaw.Layers.Form.gates/3` takes them.
   `vocabularies: %{type => vocabulary}` gives each type the words its entries are read
   with, as `Macaw.Layers.Form.read/3`'s `vocabulary:` (an adopter's registered words), so
-  an entry reads as a document of its type would standalone; a type not in `types` raises.
+  an entry reads as a document of its type would standalone; a type not in `types` is
+  `{:type, :vocabularies}` at `[:vocabularies]`.
   """
   @spec from_map(term(), [module()], keyword()) :: {:ok, t()} | {:error, [Fault.t(), ...]}
   def from_map(map, types, opts \\ [])
@@ -234,9 +232,8 @@ defmodule Macaw.Layers.Bundle do
   def from_json(json, types, opts \\ []) when is_binary(json), do: read(json, types, opts)
 
   defp read(input, types, opts) do
-    words = vocabularies(opts, types)
-
-    with {:ok, form} <- Form.gates(input, __MODULE__, Keyword.take(opts, [:limits])),
+    with {:ok, words} <- vocabularies(opts, types),
+         {:ok, form} <- Form.gates(input, __MODULE__, Keyword.take(opts, [:limits])),
          :ok <- faults(envelope(form)),
          {:ok, bundle} <- decode(form, types, words) do
       check(bundle, types)

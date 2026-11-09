@@ -153,10 +153,10 @@ defmodule Macaw.Layers.Theme.DocumentTest do
 
       assert fault == {:unknown_atom, "step"}
 
-      # A vocabulary for a type the store does not have is a mistake in the caller's code.
-      assert_raise ArgumentError, ~r/vocabularies:/, fn ->
-        Bundle.from_json(json, [Document], vocabularies: %{Theme => %{}})
-      end
+      # A vocabulary for a type the store does not have is refused before anything is read.
+      fault = {:error, [{[:vocabularies], {:type, :vocabularies}}]}
+      assert Bundle.from_json(json, [Document], vocabularies: %{Theme => %{}}) == fault
+      assert Bundle.to_map(bundle, [Document], vocabularies: [Document]) == fault
     end
 
     @tag verifies: "themes-document-forms"

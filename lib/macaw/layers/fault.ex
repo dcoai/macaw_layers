@@ -52,6 +52,11 @@ defmodule Macaw.Layers.Fault do
       "marks[0].channels"
       iex> Macaw.Layers.Fault.format_path([])
       "document"
+
+  A path comes from input, so an element that is no name or index is shown as its term:
+
+      iex> Macaw.Layers.Fault.format({[[nil], %{}], :unknown_key})
+      "[nil].%{}: is not a key of this node"
   """
   @spec format_path(path(), [option()]) :: String.t()
   def format_path(path, opts \\ [])
@@ -60,10 +65,15 @@ defmodule Macaw.Layers.Fault do
   def format_path(path, _opts) do
     Enum.reduce(path, "", fn
       i, acc when is_integer(i) -> "#{acc}[#{i}]"
-      k, "" -> "#{k}"
-      k, acc -> "#{acc}.#{k}"
+      k, "" -> segment(k)
+      k, acc -> "#{acc}.#{segment(k)}"
     end)
   end
+
+  # A path comes from input, so an element that is not a name is shown as its term, never
+  # interpolated: a list or a map in a path would raise.
+  defp segment(k) when is_atom(k) or is_binary(k), do: to_string(k)
+  defp segment(k), do: inspect(k)
 
   # The kernel's reasons first, so each is worded one way whatever the document type; any
   # other reason, a compound type with a part the kernel does not word included, whole to
@@ -147,6 +157,15 @@ defmodule Macaw.Layers.Fault do
   defp kernel_words({:unresolved_color, name}),
     do: {:ok, "names #{inspect(name)}, which this theme doesn't resolve to a literal color"}
 
+  defp kernel_words(:not_data),
+    do:
+      {:ok,
+       "is not data, so it has no digest: a function, a PID, a reference, a port or an " <>
+         "improper list"}
+
+  defp kernel_words({:duplicate_kind, kind, other}),
+    do: {:ok, "declares the kind #{inspect(kind)}, which #{inspect(other)} declares too"}
+
   defp kernel_words({:json, message}), do: {:ok, "JSON does not parse: #{message}"}
 
   defp kernel_words({:unknown_tag, tag}),
@@ -222,6 +241,11 @@ defmodule Macaw.Layers.Fault do
 
   defp type_words(:term),
     do: {:ok, "a value with a document form: no function, PID, reference, port, tuple or struct"}
+
+  defp type_words(:url_policy), do: {:ok, "a Macaw.Layers.Url.Policy"}
+  defp type_words(:vocabulary), do: {:ok, "%{keys: [atom], atoms: [atom]}"}
+  defp type_words(:vocabularies), do: {:ok, "a map from the store's types to vocabularies"}
+  defp type_words(:fragment_type), do: {:ok, "a fragment type: a module with kinds/0"}
 
   defp type_words(:time), do: {:ok, "an ISO 8601 time in UTC"}
   defp type_words(:url), do: {:ok, "a URL: its text, or its text and its subdomains"}

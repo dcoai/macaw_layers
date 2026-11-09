@@ -93,12 +93,35 @@ defmodule Macaw.Layers.Tags do
     end
   end
 
-  @doc "The one-key object of a live tag of `table`; raises `ArgumentError` for any other."
+  @doc """
+  The one-key object of a live tag of `table`: `{:ok, object}`, or `{:unknown_tag, name}`
+  for any other.
+
+      iex> Macaw.Layers.Tags.tag(Macaw.Layers.Theme.Tags, "$nope", 1)
+      {:error, [{[], {:unknown_tag, "$nope"}}]}
+  """
+  @spec tag(module(), String.t(), term()) ::
+          {:ok, map()} | {:error, [Macaw.Layers.Fault.t(), ...]}
+  def tag(table, name, payload) do
+    if name in table.live(),
+      do: {:ok, %{name => payload}},
+      else: {:error, [{[], {:unknown_tag, name}}]}
+  end
+
+  @doc """
+  `tag/3`'s object, for a tag the caller's code computes: what a table's `tag/2` macro
+  calls for a name that is not a literal. Raises `ArgumentError` where `tag/3` answers a
+  fault.
+  """
   @spec tag!(module(), String.t(), term()) :: map()
   def tag!(table, name, payload) do
-    if name in table.live(),
-      do: %{name => payload},
-      else: raise(ArgumentError, "#{inspect(name)} is not a live tag of #{inspect(table)}")
+    case tag(table, name, payload) do
+      {:ok, object} ->
+        object
+
+      {:error, _faults} ->
+        raise ArgumentError, "#{inspect(name)} is not a live tag of #{inspect(table)}"
+    end
   end
 
   @doc """

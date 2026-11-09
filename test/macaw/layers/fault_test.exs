@@ -52,6 +52,10 @@ defmodule Macaw.Layers.FaultTest do
     assert Fault.format_path([]) == "document"
     assert Fault.format_path([], root: "design") == "design"
     assert Fault.format({[], :required}, root: "design") == "design: is required"
+
+    # A path from input may hold any term: one that is no key or index is inspected.
+    assert Fault.format_path([[nil], %{a: 1}, {:x}, 2]) == "[nil].%{a: 1}.{:x}[2]"
+    assert Fault.format({[:a, [[1]]], :unknown_key}) == "a.[[1]]: is not a key of this node"
   end
 
   @tag verifies: "faults-words"
@@ -77,6 +81,12 @@ defmodule Macaw.Layers.FaultTest do
     assert words.({:unknown_tag, "$x"}) == ~s("$x" is not a tag this document reads)
     assert words.({:retired_tag, "$old", "was removed"}) == ~s("$old" was removed)
 
+    assert words.(:not_data) ==
+             "is not data, so it has no digest: a function, a PID, a reference, a port or an improper list"
+
+    assert words.({:duplicate_kind, :panel, Layout}) ==
+             "declares the kind :panel, which Layout declares too"
+
     for {type, expected} <- [
           string: "a string",
           name: "a name: a non-empty string",
@@ -90,7 +100,11 @@ defmodule Macaw.Layers.FaultTest do
           list: "a list",
           term:
             "a value with a document form: no function, PID, reference, port, tuple or struct",
-          time: "an ISO 8601 time in UTC"
+          time: "an ISO 8601 time in UTC",
+          url_policy: "a Macaw.Layers.Url.Policy",
+          vocabulary: "%{keys: [atom], atoms: [atom]}",
+          vocabularies: "a map from the store's types to vocabularies",
+          fragment_type: "a fragment type: a module with kinds/0"
         ] do
       assert words.({:type, type}) == "must be #{expected}"
     end

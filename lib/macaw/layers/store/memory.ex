@@ -20,14 +20,27 @@ defmodule Macaw.Layers.Store.Memory do
 
   @doc """
   The store, started: `types:` the fragment types it holds (required; default closed, a
-  type not listed is not storable, and two declaring one kind raise `ArgumentError`),
-  `check:` the host's check over each imported entry, `name:` as `Agent` takes it.
+  type not listed is not storable), `check:` the host's check over each imported entry,
+  `name:` as `Agent` takes it. Types that `Macaw.Layers.Store.check_types/1` refuses, or
+  none given, start nothing: `{:error, faults}`, each under `[:types]`.
   """
-  @spec start_link(keyword()) :: Agent.on_start()
+  @spec start_link(keyword()) :: Agent.on_start() | {:error, [Macaw.Layers.Fault.t(), ...]}
   def start_link(opts) do
-    types = opts |> Keyword.fetch!(:types) |> Store.check_types!()
-    state = %{types: types, check: Keyword.get(opts, :check), entries: %{}, issued: %{}}
-    Agent.start_link(fn -> state end, Keyword.take(opts, [:name]))
+    with {:ok, types} <- types_option(opts) do
+      state = %{types: types, check: Keyword.get(opts, :check), entries: %{}, issued: %{}}
+      Agent.start_link(fn -> state end, Keyword.take(opts, [:name]))
+    end
+  end
+
+  defp types_option(opts) do
+    case Keyword.fetch(opts, :types) do
+      {:ok, types} ->
+        with {:error, faults} <- Store.check_types(types),
+             do: {:error, Enum.map(faults, fn {path, reason} -> {[:types | path], reason} end)}
+
+      :error ->
+        {:error, [{[:types], :required}]}
+    end
   end
 
   @impl Store

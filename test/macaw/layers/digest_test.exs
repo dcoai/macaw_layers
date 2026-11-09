@@ -26,16 +26,17 @@ defmodule Macaw.Layers.DigestTest do
     built = %{title: "Q3", kind: :memo, tags: %{"b" => 2, "a" => 1}}
     rebuilt = Map.new([{:tags, Map.new([{"a", 1}, {"b", 2}])}, {:kind, :memo}, {:title, "Q3"}])
 
-    cited = Document.digest(built)
-    assert cited == Document.digest(rebuilt)
+    {:ok, cited} = Document.digest(built)
+    assert {:ok, cited} == Document.digest(rebuilt)
     assert cited =~ ~r/\A[0-9a-f]{64}\z/
+    assert Document.digest!(built) == cited
 
     # Any change to the value is a different citation.
-    refute Document.digest(%{built | kind: :todo}) == cited
+    refute Document.digest!(%{built | kind: :todo}) == cited
 
     # The map form is a representation, a different term: it has a digest of its own.
     {:ok, map} = Form.to_map(built, Note)
-    refute Document.digest(map) == cited
+    refute Document.digest!(map) == cited
   end
 
   # Data terms: every kind the encoding tags, nested.
@@ -80,8 +81,8 @@ defmodule Macaw.Layers.DigestTest do
   @tag verifies: "digest-order"
   property "key order changes nothing, and the digest is 64 lowercase hex" do
     check all(t <- data()) do
-      d = Document.digest(t)
-      assert d == Document.digest(reordered(t))
+      {:ok, d} = Document.digest(t)
+      assert {:ok, d} == Document.digest(reordered(t))
       assert d =~ ~r/\A[0-9a-f]{64}\z/
     end
 
@@ -125,7 +126,8 @@ defmodule Macaw.Layers.DigestTest do
        "e88bd16e1cdc5be235a82908b0b65620e0b385bcb385c64d9c93407b2b91122d"}
     ]
 
-    for {value, digest} <- golden, do: assert({value, Document.digest(value)} == {value, digest})
+    for {value, digest} <- golden,
+        do: assert({value, Document.digest(value)} == {value, {:ok, digest}})
   end
 
   @tag verifies: "digest-canonical"
@@ -155,17 +157,32 @@ defmodule Macaw.Layers.DigestTest do
   @tag verifies: "digest-canonical"
   property "the digest is the SHA-256 of the version byte and encode/1" do
     check all(term <- data()) do
-      hashed = :crypto.hash(:sha256, [Document.encoding_version() | Document.encode(term)])
-      assert Base.encode16(hashed, case: :lower) == Document.digest(term)
+      {:ok, bytes} = Document.encode(term)
+      assert Document.encode!(term) == bytes
+      hashed = :crypto.hash(:sha256, [Document.encoding_version() | bytes])
+      assert {:ok, Base.encode16(hashed, case: :lower)} == Document.digest(term)
     end
   end
 
   @tag verifies: "digest-not-data"
-  test "a term that is not data raises, naming it" do
-    for term <- [fn -> :ok end, self(), make_ref(), [1 | 2], %{"k" => [self()]}] do
-      assert_raise ArgumentError, ~r/not data, so it has no digest/, fn ->
-        Document.digest(term)
-      end
+  test "a term that is not data is a fault at its path, every one; the ! twins raise there" do
+    for term <- [fn -> :ok end, self(), make_ref(), [1 | 2]] do
+      assert Document.digest(term) == {:error, [{[], :not_data}]}
+      assert Document.encode(term) == {:error, [{[], :not_data}]}
     end
+
+    pid = self()
+    term = %{"k" => [1, pid], "t" => {:ok, [2 | 3]}, pid => 1, "fine" => [1.0, %{a: nil}]}
+
+    assert Document.digest(term) ==
+             {:error, [{[pid], :not_data}, {["k", 1], :not_data}, {["t", 1], :not_data}]}
+
+    assert_raise ArgumentError,
+                 ~r/not data, so it has no digest, at #PID<[0-9.]+>, k\[1\], t\[1\]\z/,
+                 fn ->
+                   Document.digest!(term)
+                 end
+
+    assert_raise ArgumentError, ~r/no digest, at the value\z/, fn -> Document.encode!(self()) end
   end
 end

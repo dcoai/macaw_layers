@@ -121,9 +121,25 @@ defmodule Macaw.Layers.StoreTest do
       assert Store.kind(store, %{styles: %{"s" => %{}}}) == {Design, :style}
       assert Store.kind([Design, Layout], %{theme: :dark, panels: %{}}) == nil
 
-      assert_raise ArgumentError, ~r/Layout and .*Layout both declare the kind :panel/, fn ->
-        Memory.start_link(types: [Layout, Layout])
-      end
+      # Every fault by index, under [:types] when starting a store; nothing starts.
+      assert Store.check_types([Design, Layout]) == {:ok, [Design, Layout]}
+
+      assert Store.check_types([Layout, :nope, Layout]) ==
+               {:error,
+                [{[1], {:type, :fragment_type}}, {[2], {:duplicate_kind, :panel, Layout}}]}
+
+      assert Store.check_types(Layout) == {:error, [{[], {:type, :list}}]}
+
+      assert Memory.start_link(types: [Layout, Layout]) ==
+               {:error, [{[:types, 1], {:duplicate_kind, :panel, Layout}}]}
+
+      assert Memory.start_link([]) == {:error, [{[:types], :required}]}
+
+      assert_raise ArgumentError,
+                   ~r/the store.s types: \[1\]: declares the kind :panel, which .*Layout declares too/,
+                   fn ->
+                     Store.check_types!([Layout, Layout])
+                   end
     end
 
     @tag verifies: "stores-behavior-calls"

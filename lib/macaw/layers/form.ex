@@ -101,9 +101,11 @@ defmodule Macaw.Layers.Form do
   def to_map(value, type, opts \\ [])
 
   def to_map(value, type, opts) when is_map(value) and not is_struct(value) do
-    case encode(value, [], reader(type, opts), names(type), true) do
-      {map, []} -> {:ok, map}
-      {_map, faults} -> {:error, Fault.sort(faults)}
+    with {:ok, reader} <- reader(type, opts) do
+      case encode(value, [], reader, names(type), true) do
+        {map, []} -> {:ok, map}
+        {_map, faults} -> {:error, Fault.sort(faults)}
+      end
     end
   end
 
@@ -123,7 +125,7 @@ defmodule Macaw.Layers.Form do
   def encode_term(term, type, at \\ nil) do
     names = if at == nil, do: &nodes/1, else: placed(names(type), at)
 
-    case encode(term, [], reader(type, []), names, false) do
+    case encode(term, [], table(type, %{}), names, false) do
       {form, []} -> {:ok, form}
       {_form, faults} -> {:error, Fault.sort(faults)}
     end
@@ -138,8 +140,9 @@ defmodule Macaw.Layers.Form do
   def from_map(map, type, opts \\ [])
 
   def from_map(map, type, opts) when is_map(map) and not is_struct(map) do
-    with {:ok, map} <- Tags.read(map, type.tags()) do
-      case decode(map, [], reader(type, opts), names(type), true) do
+    with {:ok, reader} <- reader(type, opts),
+         {:ok, map} <- Tags.read(map, type.tags()) do
+      case decode(map, [], reader, names(type), true) do
         {value, []} -> {:ok, value}
         {_value, faults} -> {:error, Fault.sort(faults)}
       end
@@ -223,14 +226,14 @@ defmodule Macaw.Layers.Form do
   nothing. Last, once
   the type has judged the value, every URL the value holds is held to the policy, and one
   it refuses is `{path, {:url, reason}}`, never quoting the URL: a document from elsewhere
-  uses no URL its host has not allowed. A `urls:` that is not a policy raises
-  `ArgumentError`.
+  uses no URL its host has not allowed. A `urls:` that is not a policy is
+  `{:type, :url_policy}` at `[:urls]`, and a `vocabulary:` that is not one
+  `{:type, :vocabulary}` at `[:vocabulary]`, both judged before anything is read.
   """
   @spec read(binary() | map(), module(), [option()]) :: {:ok, term()} | {:error, [Fault.t(), ...]}
   def read(input, type, opts \\ []) when is_atom(type) do
-    policy = policy(Keyword.get(opts, :urls, %Url.Policy{}))
-
-    with {:ok, map} <- gates(input, type, opts),
+    with {:ok, policy} <- options(type, opts),
+         {:ok, map} <- gates(input, type, opts),
          {:ok, value} <- from_map(Map.delete(map, @stamp), type, opts),
          {:ok, value} <- Document.check(value, type) do
       case Url.Policy.check(value, policy) do
@@ -240,22 +243,35 @@ defmodule Macaw.Layers.Form do
     end
   end
 
-  defp policy(%Url.Policy{} = policy), do: policy
+  # read/3's options, every fault at once: the policy it reads with, or why not.
+  defp options(type, opts) do
+    policy = Keyword.get(opts, :urls, %Url.Policy{})
 
-  defp policy(other),
-    do: raise(ArgumentError, "urls: a Macaw.Layers.Url.Policy, got #{inspect(other)}")
+    policy_faults =
+      if is_struct(policy, Url.Policy), do: [], else: [{[:urls], {:type, :url_policy}}]
+
+    reader_faults =
+      case reader(type, opts) do
+        {:ok, _reader} -> []
+        {:error, faults} -> faults
+      end
+
+    case policy_faults ++ reader_faults do
+      [] -> {:ok, policy}
+      faults -> {:error, Fault.sort(faults)}
+    end
+  end
 
   # The type and the tables it reads with: its own, the `vocabulary:` merged over them.
   defp reader(type, opts) do
     words = Keyword.get(opts, :vocabulary, %{})
 
-    if not vocabulary?(words),
-      do:
-        raise(
-          ArgumentError,
-          "vocabulary: is %{keys: [atom], atoms: [atom]}, got #{inspect(words)}"
-        )
+    if vocabulary?(words),
+      do: {:ok, table(type, words)},
+      else: {:error, [{[:vocabulary], {:type, :vocabulary}}]}
+  end
 
+  defp table(type, words) do
     %{
       type: type,
       keys: Map.merge(type.keys(), Vocabulary.table(Map.get(words, :keys, []))),
