@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `Form.to_json/3` (and `to_map/3`, `encode_term/3`) answer a string that is not UTF-8, a value or a key, as `{:type, :utf8}` at its path, and `Form.from_map/3` (and `read/3` of a map form) a key that is not a string, an atom included, as `{:type, :string_key}` at the key's path, where each raised; an improper list is `{:type, :term}` both ways. Both join the never-raise properties (#47, #45, spec/01 §6).
+
 ## v0.5.0 (2026-11-09)
 
 Errors are values (#31, dco-tek/macaw/macaw#243): every public function that fails on its input answers a value, and a raise is asked for by name, a `!` twin. Breaking throughout, so a minor bump; each entry names what a caller changes.

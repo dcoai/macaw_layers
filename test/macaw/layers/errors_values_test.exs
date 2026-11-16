@@ -34,10 +34,36 @@ defmodule Macaw.Layers.ErrorsValuesTest do
     end)
   end
 
+  # A map form JSON could not hold, as a caller can hand one over: atom and other keys
+  # beside the strings, and strings that are not UTF-8 (#45).
+  defp map_form_term do
+    leaf =
+      one_of([
+        constant(nil),
+        integer(),
+        string(:printable, max_length: 6),
+        binary(max_length: 6),
+        member_of([<<0xFF>>, <<0xC3>>, "é", "$atom"])
+      ])
+
+    key =
+      one_of([
+        string(:alphanumeric, max_length: 6),
+        member_of(~w($version $atom $rgb $color $url $$x name series colors styles)),
+        atom(:alphanumeric),
+        member_of([:name, :series, :"$atom", :"$version", 1, <<0xFF>>])
+      ])
+
+    tree(leaf, fn child ->
+      one_of([list_of(child, max_length: 4), map_of(key, child, max_length: 4)])
+    end)
+  end
+
   defp input do
     one_of([
       map(json_term(), &JSON.encode!/1),
       json_term(),
+      map_form_term(),
       binary(max_length: 40),
       member_of(["{", "[1,", ~s({"$version": 99}), ~s({"$version": "x"}), "null", ""])
     ])
@@ -93,6 +119,23 @@ defmodule Macaw.Layers.ErrorsValuesTest do
   property "Form.read/3 answers a value over any input and options" do
     check all(given <- input(), opts <- list_of(option_pair(), max_length: 3)) do
       assert value?(Form.read(given, ThemeDocument, opts))
+    end
+  end
+
+  @tag verifies: "forms-string-keys"
+  property "Form.from_map/3 answers a value over map forms with atom keys and bytes that are not UTF-8" do
+    check all(given <- map_form_term(), opts <- list_of(option_pair(), max_length: 2)) do
+      assert value?(Form.from_map(given, ThemeDocument, opts))
+    end
+  end
+
+  @tag verifies: "forms-utf8"
+  property "Form.to_json/3 answers a value over terms with atom keys and bytes that are not UTF-8" do
+    check all(
+            given <- one_of([map_form_term(), any_term()]),
+            opts <- list_of(option_pair(), max_length: 2)
+          ) do
+      assert value?(Form.to_json(given, ThemeDocument, opts))
     end
   end
 

@@ -248,6 +248,8 @@ defmodule Macaw.Layers.Fault do
   defp type_words(:fragment_type), do: {:ok, "a fragment type: a module with kinds/0"}
 
   defp type_words(:time), do: {:ok, "an ISO 8601 time in UTC"}
+  defp type_words(:utf8), do: {:ok, "text in UTF-8"}
+  defp type_words(:string_key), do: {:ok, "a string key, as JSON's are"}
   defp type_words(:url), do: {:ok, "a URL: its text, or its text and its subdomains"}
   defp type_words({:enum, allowed}) when is_list(allowed), do: {:ok, "one of #{list(allowed)}"}
   defp type_words({:list, t}), do: part(t, &"a list of #{&1}")

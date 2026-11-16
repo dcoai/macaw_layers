@@ -270,11 +270,47 @@ defmodule Macaw.Layers.FormTest do
               [{[:blocks, "n", "title"], :key_spelling}, {[:blocks, "size"], :key_spelling}]}
   end
 
+  @tag verifies: "forms-utf8"
+  test "a string that is not UTF-8, a value or a key, has no form: refused at its path, all reported" do
+    bad = <<0xFF, ?a>>
+    v = %{title: bad, blocks: ["ok", %{bad => 1, "n" => <<0xC3>>}], kind: :chart}
+
+    faults = [
+      {[:blocks, 1, "n"], {:type, :utf8}},
+      {[:blocks, 1, bad], {:type, :utf8}},
+      {[:title], {:type, :utf8}}
+    ]
+
+    assert Form.to_map(v, Card) == {:error, faults}
+    assert Form.to_json(v, Card) == {:error, faults}
+    assert {:ok, json} = Form.to_json(%{title: "é ✓", blocks: [%{"ü" => 1}]}, Card)
+    assert Form.read(json, Card) == {:ok, %{title: "é ✓", blocks: [%{"ü" => 1}]}}
+  end
+
+  @tag verifies: "forms-string-keys"
+  test "a map form's keys are strings: an atom or any other key is refused at its path, all reported" do
+    form = %{
+      :title => "t",
+      "blocks" => [%{1 => 2, "n" => %{kind: 3}}],
+      "kind" => %{"$atom" => "chart"}
+    }
+
+    faults = [
+      {[:blocks, 0, 1], {:type, :string_key}},
+      {[:blocks, 0, "n", :kind], {:type, :string_key}},
+      {[:title], {:type, :string_key}}
+    ]
+
+    assert Form.from_map(form, Card) == {:error, faults}
+    assert Form.read(form, Card) == {:error, faults}
+    assert Form.from_map(%{"title" => "t"}, Card) == {:ok, %{title: "t"}}
+  end
+
   @tag verifies: "forms-no-functions"
   test "values with no document form are refused at their path, all of them" do
     v = %{
       title: fn -> :x end,
-      blocks: [self(), make_ref(), {:a, :b}, URI.parse("https://x"), 1],
+      blocks: [self(), make_ref(), {:a, :b}, URI.parse("https://x"), 1, [1 | 2]],
       kind: :chart
     }
 
@@ -285,8 +321,12 @@ defmodule Macaw.Layers.FormTest do
                 {[:blocks, 1], {:type, :term}},
                 {[:blocks, 2], {:type, :term}},
                 {[:blocks, 3], {:type, :term}},
+                {[:blocks, 5], {:type, :term}},
                 {[:title], {:type, :term}}
               ]}
+
+    assert Form.from_map(%{"blocks" => [[1 | 2]]}, Card) ==
+             {:error, [{[:blocks, 0], {:type, :term}}]}
 
     assert Form.to_map([1], Card) == {:error, [{[], {:type, :map}}]}
     assert Form.from_map("x", Card) == {:error, [{[], {:type, :map}}]}

@@ -40,8 +40,11 @@ defmodule Macaw.Layers.Form do
   | a list | a list |
   | a map | an object: an atom key by its spelling, a string key as it is, escaped when it starts with `$` |
 
-  A function, a PID, a reference, a port, a tuple or a struct the type does not write has
-  no form: it is refused at its path as `{:type, :term}`.
+  A function, a PID, a reference, a port, a tuple, a struct the type does not write or an
+  improper list has no form: it is refused at its path as `{:type, :term}`. Nor does a
+  string that is not UTF-8, a value or a key, since JSON text is UTF-8: `{:type, :utf8}`.
+  A map form's keys are strings, as JSON's are: `from_map/3` refuses any other key, an
+  atom included, as `{:type, :string_key}` at its path.
 
   **A name map** is a map whose keys are names, never the type's keys (a fragment type's
   `:union` and `:deep` keys hold one, spec/02 §9). A type says where its name maps are by
@@ -134,7 +137,8 @@ defmodule Macaw.Layers.Form do
   @doc """
   The value a map form holds: its tags held to the type's table, its keys read against the
   type's keys, its `$atom`s against the type's atoms, each with the `vocabulary:` given
-  (see `read/3`); `{:ok, value}` or every fault.
+  (see `read/3`); `{:ok, value}` or every fault. A key that is not a string, an atom
+  included, is `{:type, :string_key}` at its path.
   """
   @spec from_map(map(), module(), [option()]) :: {:ok, map()} | {:error, [Fault.t(), ...]}
   def from_map(map, type, opts \\ [])
@@ -155,7 +159,8 @@ defmodule Macaw.Layers.Form do
   The value's JSON form, stamped `"$version"` with the type's current version where the
   type has a version line (`c:Macaw.Layers.Version.current/0`): `{:ok, json}`, or every
   value and key without a form, by path. The value is not judged here: that is
-  `Macaw.Layers.Document.check/2`. `vocabulary:` as `to_map/3` takes it.
+  `Macaw.Layers.Document.check/2`. A string that is not UTF-8, a value or a key, has no
+  JSON form: `{:type, :utf8}` at its path. `vocabulary:` as `to_map/3` takes it.
   """
   @spec to_json(map(), module(), [option()]) :: {:ok, binary()} | {:error, [Fault.t(), ...]}
   def to_json(value, type, opts \\ []) do
@@ -376,9 +381,13 @@ defmodule Macaw.Layers.Form do
     if Callback.exported?(type, :encode_value, 1), do: type.encode_value(term), else: :default
   end
 
-  defp term(v, _path, _type, _names, _root?)
-       when is_nil(v) or is_boolean(v) or is_number(v) or is_binary(v),
-       do: {v, []}
+  defp term(v, _path, _type, _names, _root?) when is_nil(v) or is_boolean(v) or is_number(v),
+    do: {v, []}
+
+  # JSON text is UTF-8: a string that is not has no form.
+  defp term(v, path, _type, _names, _root?) when is_binary(v) do
+    if String.valid?(v), do: {v, []}, else: {nil, [{path, {:type, :utf8}}]}
+  end
 
   defp term(v, _path, _type, _names, _root?) when is_atom(v),
     do: {%{"$atom" => Atom.to_string(v)}, []}
@@ -396,14 +405,11 @@ defmodule Macaw.Layers.Form do
     end
   end
 
+  # An improper list has no form.
   defp term(v, path, type, names, _root?) when is_list(v) do
-    {items, faults} =
-      v
-      |> Enum.with_index()
-      |> Enum.map(fn {e, i} -> encode(e, path ++ [i], type, names, false) end)
-      |> Enum.unzip()
-
-    {items, Enum.concat(faults)}
+    if List.improper?(v),
+      do: {nil, [{path, {:type, :term}}]},
+      else: each(v, path, &encode(&1, &2, type, names, false))
   end
 
   defp term(v, path, type, names, root?) when is_map(v) and not is_struct(v) do
@@ -426,10 +432,14 @@ defmodule Macaw.Layers.Form do
   # In a name map a key is a name, a string, escaped when it starts with `$`. In a node an
   # atom key is one the type reads; a string key is a name, which must not be spelled like
   # one of the type's keys (it would read back as the key), escaped when it starts with
-  # `$`. The stamp at the root is not data.
+  # `$`. A string key that is not UTF-8 has no form. The stamp at the root is not data.
   defp key(@stamp, _path, _keys, true), do: {@stamp, []}
 
-  defp key(k, _path, :names, _root?) when is_binary(k), do: {Tags.escape(k), []}
+  defp key(k, path, keys, root?) when is_binary(k) do
+    if String.valid?(k),
+      do: text_key(k, path, keys, root?),
+      else: {k, [{path ++ [k], {:type, :utf8}}]}
+  end
 
   defp key(k, path, keys, _root?)
        when is_atom(k) and not is_nil(k) and not is_boolean(k) and keys != :names do
@@ -441,14 +451,27 @@ defmodule Macaw.Layers.Form do
     end
   end
 
-  defp key(k, path, keys, _root?) when is_binary(k) do
+  defp key(k, path, _keys, _root?), do: {k, [{path ++ [k], {:type, :name}}]}
+
+  defp text_key(k, _path, :names, _root?), do: {Tags.escape(k), []}
+
+  defp text_key(k, path, keys, _root?) do
     case Vocabulary.fetch(keys, k) do
       {:ok, _} -> {k, [{path ++ [k], :key_spelling}]}
       :error -> {Tags.escape(k), []}
     end
   end
 
-  defp key(k, path, _keys, _root?), do: {k, [{path ++ [k], {:type, :name}}]}
+  # A list's items, each at its index, and their faults.
+  defp each(list, path, fun) do
+    {items, faults} =
+      list
+      |> Enum.with_index()
+      |> Enum.map(fn {e, i} -> fun.(e, path ++ [i]) end)
+      |> Enum.unzip()
+
+    {items, Enum.concat(faults)}
+  end
 
   # -- decode ---------------------------------------------------------------------------
 
@@ -468,13 +491,9 @@ defmodule Macaw.Layers.Form do
     do: data(map, path, type, names, root?)
 
   defp decode(list, path, type, names, _root?) when is_list(list) do
-    {items, faults} =
-      list
-      |> Enum.with_index()
-      |> Enum.map(fn {e, i} -> decode(e, path ++ [i], type, names, false) end)
-      |> Enum.unzip()
-
-    {items, Enum.concat(faults)}
+    if List.improper?(list),
+      do: {list, [{path, {:type, :term}}]},
+      else: each(list, path, &decode(&1, &2, type, names, false))
   end
 
   defp decode(leaf, _path, _type, _names, _root?), do: {leaf, []}
@@ -543,23 +562,28 @@ defmodule Macaw.Layers.Form do
     {pairs, faults} =
       map
       |> Enum.map(fn {k, e} ->
-        k = read_key(k, keys, root?)
+        {k, key_faults} = read_key(k, path, keys, root?)
         {e, faults} = decode(e, path ++ [k], type, names, false)
-        {{k, e}, faults}
+        {{k, e}, key_faults ++ faults}
       end)
       |> Enum.unzip()
 
     {Map.new(pairs), Enum.concat(faults)}
   end
 
-  # A name map's key is the name, never the type's key of the same spelling.
-  defp read_key(@stamp, _keys, true), do: @stamp
-  defp read_key(k, :names, _root?), do: Tags.unescape(k)
+  # A map form's keys are strings, as JSON's are: any other key, an atom included, is
+  # refused at its path. A name map's key is the name, never the type's key of the same
+  # spelling.
+  defp read_key(k, path, _keys, _root?) when not is_binary(k),
+    do: {k, [{path ++ [k], {:type, :string_key}}]}
 
-  defp read_key(k, keys, _root?) do
+  defp read_key(@stamp, _path, _keys, true), do: {@stamp, []}
+  defp read_key(k, _path, :names, _root?), do: {Tags.unescape(k), []}
+
+  defp read_key(k, _path, keys, _root?) do
     case Vocabulary.fetch(keys, k) do
-      {:ok, atom} -> atom
-      :error -> Tags.unescape(k)
+      {:ok, atom} -> {atom, []}
+      :error -> {Tags.unescape(k), []}
     end
   end
 end

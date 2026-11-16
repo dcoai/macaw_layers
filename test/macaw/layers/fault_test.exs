@@ -101,6 +101,8 @@ defmodule Macaw.Layers.FaultTest do
           term:
             "a value with a document form: no function, PID, reference, port, tuple or struct",
           time: "an ISO 8601 time in UTC",
+          utf8: "text in UTF-8",
+          string_key: "a string key, as JSON's are",
           url_policy: "a Macaw.Layers.Url.Policy",
           vocabulary: "%{keys: [atom], atoms: [atom]}",
           vocabularies: "a map from the store's types to vocabularies",

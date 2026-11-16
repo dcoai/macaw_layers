@@ -348,7 +348,7 @@ defmodule Macaw.Layers.Theme.TermsTest do
     property
   end
 
-  defp sheet_of(themes, opts \\ []) do
+  defp sheet_of(themes, opts) do
     {:ok, css} = Sheet.stylesheet(themes, opts)
     css
   end

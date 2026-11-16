@@ -97,7 +97,7 @@ The kernel's reasons and their words:
 | `:not_data` | is not data, so it has no digest: a function, a PID, a reference, a port or an improper list (§7) |
 | `{:duplicate_kind, kind, other}` | declares the kind *kind*, which *other* declares too ([03 §1](03-stores.md#stores-behavior)) |
 
-The types the kernel words in `{:type, type}`: `:string` (a string), `:name` (a name: a non-empty string), `:integer` (an integer), `:non_neg_integer` (a non-negative integer), `:pos_integer` (a positive integer), `:number` (a number), `:positive` (a positive number), `:boolean` (true or false), `:map` (a map), `:list` (a list), `:term` (a value with a document form: no function, PID, reference, port, tuple or struct), `:time` (an ISO 8601 time in UTC), `{:enum, allowed}` (one of *allowed*), `{:list, t}` (a list of *t*), `{:map, t}` (a map from names to *t*), `{:node, kind}` (a *kind* node), `:url_policy` (a Macaw.Layers.Url.Policy), `:vocabulary` (%{keys: [atom], atoms: [atom]}), `:vocabularies` (a map from the store's types to vocabularies), `:fragment_type` (a fragment type: a module with kinds/0), and `{:one_of, types}` (each type's words joined by ` or `). A compound type whose part the kernel does not word is the document type's to word whole.
+The types the kernel words in `{:type, type}`: `:string` (a string), `:name` (a name: a non-empty string), `:integer` (an integer), `:non_neg_integer` (a non-negative integer), `:pos_integer` (a positive integer), `:number` (a number), `:positive` (a positive number), `:boolean` (true or false), `:map` (a map), `:list` (a list), `:term` (a value with a document form: no function, PID, reference, port, tuple or struct), `:time` (an ISO 8601 time in UTC), `:utf8` (text in UTF-8), `:string_key` (a string key, as JSON's are), `{:enum, allowed}` (one of *allowed*), `{:list, t}` (a list of *t*), `{:map, t}` (a map from names to *t*), `{:node, kind}` (a *kind* node), `:url_policy` (a Macaw.Layers.Url.Policy), `:vocabulary` (%{keys: [atom], atoms: [atom]}), `:vocabularies` (a map from the store's types to vocabularies), `:fragment_type` (a fragment type: a module with kinds/0), and `{:one_of, types}` (each type's words joined by ` or `). A compound type whose part the kernel does not word is the document type's to word whole.
 
 ```test:faults-sort
 sort/1 orders faults by path, keys and indexes mixed, and keeps the given order of faults at one path; it is total over generated paths
@@ -266,21 +266,21 @@ a word outside the type's tables reads as its atom with vocabulary: naming it an
 
 | Value | Map form |
 |---|---|
-| `nil`, a boolean, a number, a string | as it is |
+| `nil`, a boolean, a number, a string | as it is; a string that is not UTF-8 has no form, since JSON text is UTF-8: `{path, {:type, :utf8}}` when written |
 | another atom | `{"$atom": "spelling"}`, read back through the type's `atoms/0`; a spelling it lacks is `{path, {:unknown_atom, spelling}}` |
 | a `DateTime` in `Etc/UTC` | `{"$time": "ISO 8601"}`; a payload that is not one is `{path, {:type, :time}}` |
 | a `Macaw.Layers.Url` (§8.2) | `{"$url": "text"}`, or `{"$url": ["text", ["a", "b"]]}` for a `{s}` template and its subdomains; a payload of another shape is `{path, {:type, :url}}`, and one that is no URL `{path, {:url, reason}}` |
 | a list | a list |
 | a map | an object, keyed as below |
 
-- **Keys are decoded against the type's tables.** A key the type's `keys/0` has becomes the atom; any other stays a string, at its own spelling, for the type's `validate/1` to refuse (§5). In the value, an atom key must be one of the type's keys (else `:unknown_key` when written), and a string key must not be spelled like one (`:key_spelling`), since it would read back as the key. A key that is neither an atom nor a string is `{:type, :name}`.
+- **Keys are decoded against the type's tables.** A key the type's `keys/0` has becomes the atom; any other stays a string, at its own spelling, for the type's `validate/1` to refuse (§5). In the value, an atom key must be one of the type's keys (else `:unknown_key` when written), and a string key must not be spelled like one (`:key_spelling`), since it would read back as the key. A key that is neither an atom nor a string is `{:type, :name}`, and a string key that is not UTF-8 `{:type, :utf8}`, each when written. **A map form's keys are strings,** as JSON's are: `from_map/3` (and `read/3` of a map form) refuses any other key, an atom included, as `{path, {:type, :string_key}}` at the key's path, every one reported, and never raises on one.
 - **A name map's keys are names, whatever their spelling.** At a map the type's `name_map?/1` says is a name map, a string key is written as the name it is (escaped as below when it starts with `$`) and read back as that string, never as a type key, so a style named `"fill"` stays `"fill"`; no `:key_spelling` applies. Names are strings (§1), so an atom key there, a type key included, is `{:type, :name}` when written. Every other map is a node, keyed as the previous rule says. **Below a tag a map's place is its place in the payload:** `name_map?/1` is asked `{:tag, tag}` followed by the map's path within the payload (`[{:tag, "$use"}, "local", :styles]`), never the path from the document's root, so a payload reads alike wherever its tag stands. A type writing a payload part with `encode_term/3` gives its place as `at` (`[{:tag, "$use"}, "local"]`), so writer and reader ask the same question; with no `at` every map in the term is a node, as it reads where the type answers `false`.
 - **Values JSON can't express use one table of `$` tags.** A tag is a one-key object whose key starts with a single `$`. Each type declares its table with `use Macaw.Layers.Tags`, listing its live, retired and renamed tags; the kernel's `$atom`, `$time` and `$version` are live in every table. `Macaw.Layers.Tags` supplies:
   - `tag/2`, a macro in the table's module that refuses at compile time a literal tag the table does not list as live, so nothing is written that a reader would refuse;
   - `read/2`, which holds a parsed document to the table: a renamed tag is read under its new name, and an unknown or retired tag is refused at the path of its object, `{:unknown_tag, tag}` or `{:retired_tag, tag, why}`, never read as data;
   - **escaping:** a data key that starts with `$` is written with one more `$` and read back with one fewer, so data may hold any key, and `$$` never names a tag. The stamp `"$version"` at a document's root is not data and is not escaped.
 - A live tag the type writes is read by its `decode_value/2`; one it doesn't read is `{path, {:unknown_tag, tag}}`.
-- **A form holds no functions, and no document holds credentials or source configuration.** A function, a PID, a reference, a port, a tuple or a struct the type doesn't write has no form, and is refused at its path as `{:type, :term}` when written (`to_map/2`, `to_json/2`); whether a value may hold one is the type's `validate/1` to say. Credentials and source configuration are the host's; a document names sources and state by name only ([macaw_compose 01](https://github.com/dcoai/macaw/blob/main/spec/01-vocabulary.md#vocab-data)).
+- **A form holds no functions, and no document holds credentials or source configuration.** A function, a PID, a reference, a port, a tuple, a struct the type doesn't write or an improper list has no form, and is refused at its path as `{:type, :term}` when written (`to_map/2`, `to_json/2`), as an improper list in a map form is when read (`from_map/3`); whether a value may hold one is the type's `validate/1` to say. Credentials and source configuration are the host's; a document names sources and state by name only ([macaw_compose 01](https://github.com/dcoai/macaw/blob/main/spec/01-vocabulary.md#vocab-data)).
 
 ```test:forms-round-trip
 over generated valid values (type keys, string names, atoms of the type, UTC times, nesting, $-keys), from_map(to_map(v)) is {:ok, v} and read(to_json(v)) reads it back, the stamp dropped; to_map(from_map(m)) is {:ok, m} for the map forms written
@@ -300,6 +300,14 @@ a type key reads as its atom and any other key stays a string; writing an atom k
 
 ```test:forms-name-maps
 at a name map a name spelled like a type key, or starting with $, round-trips through the map and JSON forms as its string, and an atom key there is {:type, :name}; at a node a string spelled like a type key is still :key_spelling; below a tag a map is asked at its place in the payload, as encode_term/3 writes it at; a type without name_map?/1 reads and writes every map as a node; over generated values with such names at name positions, from_map(to_map(v)) is {:ok, v}
+```
+
+```test:forms-utf8
+to_map/3 and to_json/3 refuse a string that is not UTF-8, a value or a key, as {:type, :utf8} at its path, every one reported; over generated values holding such strings and atom keys, to_json/3 answers {:ok, json} or faults, never a raise
+```
+
+```test:forms-string-keys
+from_map/3, and read/3 of a map form, refuse a key that is not a string, an atom included, as {:type, :string_key} at the key's path, every one reported; over generated map forms with atom keys and strings that are not UTF-8, from_map/3 answers {:ok, value} or faults, never a raise
 ```
 
 ```test:forms-no-functions

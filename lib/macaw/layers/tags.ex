@@ -168,7 +168,14 @@ defmodule Macaw.Layers.Tags do
 
   defp walk(map, path, table) when is_map(map), do: data(map, path, table)
 
+  # An improper list holds no tag a reader reads: it is the reader's to refuse.
   defp walk(list, path, table) when is_list(list) do
+    if List.improper?(list), do: {list, []}, else: items(list, path, table)
+  end
+
+  defp walk(leaf, _path, _table), do: {leaf, []}
+
+  defp items(list, path, table) do
     {items, faults} =
       list
       |> Enum.with_index()
@@ -177,8 +184,6 @@ defmodule Macaw.Layers.Tags do
 
     {items, Enum.concat(faults)}
   end
-
-  defp walk(leaf, _path, _table), do: {leaf, []}
 
   defp tagged(tag, value, map, path, table) do
     cond do
