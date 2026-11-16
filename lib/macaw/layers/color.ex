@@ -67,11 +67,13 @@ defmodule Macaw.Layers.Color do
     }
   end
 
-  @doc "Creates a color from HSL values (h: 0-360, s: 0-100, l: 0-100)"
+  @doc """
+  Creates a color from HSL values (h: degrees, wrapped into 0-360 with its fraction kept;
+  s and l: 0-100, clamped). A whole-number hue converts exactly as an integer one does.
+  """
   @spec hsl(number(), number(), number(), number()) :: t()
   def hsl(h, s, l, opacity \\ 1.0) do
-    h = rem(trunc(h), 360)
-    h = if h < 0, do: h + 360, else: h
+    h = hue(h)
     s = clamp(s, 0, 100) / 100
     l = clamp(l, 0, 100) / 100
 
@@ -1027,6 +1029,22 @@ defmodule Macaw.Layers.Color do
     case Float.parse(str) do
       {f, _} -> f
       :error -> 0.0
+    end
+  end
+
+  # A hue in degrees wrapped into [0, 360), its fraction kept. A whole-number hue, an
+  # integer or a float, wraps as the integer it is, so its conversion is exactly what it
+  # always was.
+  defp hue(h) when is_integer(h), do: Integer.mod(h, 360)
+
+  defp hue(h) do
+    whole = trunc(h)
+
+    if h == whole do
+      Integer.mod(whole, 360)
+    else
+      wrapped = h - 360 * Float.floor(h / 360)
+      if wrapped >= 360, do: wrapped - 360, else: wrapped
     end
   end
 

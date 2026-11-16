@@ -3,6 +3,7 @@
 ## Unreleased
 
 - `Form.to_json/3` (and `to_map/3`, `encode_term/3`) answer a string that is not UTF-8, a value or a key, as `{:type, :utf8}` at its path, and `Form.from_map/3` (and `read/3` of a map form) a key that is not a string, an atom included, as `{:type, :string_key}` at the key's path, where each raised; an improper list is `{:type, :term}` both ways. Both join the never-raise properties (#47, #45, spec/01 §6).
+- `Color.hsl/4` keeps a fractional hue through its conversion to RGB, where it truncated it, so a hue that `interpolate_hsl/3`, `rotate/2` or `saturate/2` leaves fractional converts as visualize's HSL does; a whole-number hue, an integer or a float, gives exactly the color it gave (#48, #46, spec/04 §1.2).
 
 ## v0.5.0 (2026-11-09)
 

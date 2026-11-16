@@ -49,7 +49,7 @@ every constructor builds the canonical struct, its fields floats in range and no
 
 - **Constructors.**
   - `rgb/3,4` clamps channels to `[0, 255]` and opacity to `[0, 1]` without rounding, each a float.
-  - `hsl/3,4` takes `h` in degrees (truncated and wrapped into `[0, 360)`), and `s` and `l` in `[0, 100]` (clamped), and rounds the channels.
+  - `hsl/3,4` takes `h` in degrees, wrapped into `[0, 360)` with its fraction kept through the conversion to RGB (#46), so a hue that interpolation or rotation leaves fractional converts as visualize's HSL does, and a whole-number hue, an integer or a float, converts exactly as an integer one; `s` and `l` in `[0, 100]` (clamped); and it rounds the channels.
   - `lab/3,4` takes CIE L\*a\*b\* and converts through XYZ with the reference white `Xn = 0.96422, Yn = 1, Zn = 0.82521` (the d3-color constants) to sRGB, clamped and rounded.
   - `hcl/3,4` takes hue in degrees, chroma and luminance, and converts through Lab (`a = c cos h`, `b = c sin h`).
 - **Conversions.**
@@ -81,6 +81,10 @@ every constructor builds the canonical struct, its fields floats in range and no
   - `to_oklab/1` is `%{l, a, b, opacity}`, and `to_oklch/1` is `%{l, c, h, opacity}`, with `l` in `0..1` and `h` in `[0, 360)`.
   - `oklab/3,4` and `oklch/3,4` build a color, **gamut-mapped** by CSS Color 4 §13.2: chroma is reduced in OKLCH by binary search until the clipped color is within a ΔEOK of 0.02, and a result too light or too dark becomes white or black.
   - `delta_eok/2` is the OKLab distance.
+
+```test:color-hsl-fraction
+hsl/4 keeps a fractional hue: hsl(30.5, 100, 50) is rgb(255, 130, 0) where hsl(30, 100, 50) is rgb(255, 128, 0), a fractional hue wraps as a whole one does, a fractional hue round-trips through to_hsl/1 to within the channels' rounding, and a whole-number float hue gives the integer hue's color
+```
 
 ```test:color-conversions-exact
 lab of to_lab is the color and a gray has a and b zero; OKLab of the sRGB primaries matches the published values; contrast and luminance follow WCAG; each manipulation and interpolation follows its formula; an out-of-gamut OKLCH is chroma-reduced at its lightness and hue to within 0.02, and one past either end is white or black

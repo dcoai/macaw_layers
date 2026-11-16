@@ -90,6 +90,22 @@ defmodule Macaw.Layers.ColorTest do
       assert Color.to_rgb(Color.hsl(0, 0, 50)) == {128, 128, 128}
     end
 
+    @tag verifies: "color-hsl-fraction"
+    test "hsl keeps a fractional hue through its conversion, and a whole one converts as before" do
+      assert Color.to_rgb(Color.hsl(30.5, 100, 50)) == {255, 130, 0}
+      assert Color.to_rgb(Color.hsl(30, 100, 50)) == {255, 128, 0}
+      assert Color.hsl(390.5, 100, 50) == Color.hsl(30.5, 100, 50)
+      assert Color.hsl(-329.5, 100, 50) == Color.hsl(30.5, 100, 50)
+
+      for h <- [12.25, 75.5, 200.5, 310.75] do
+        assert_in_delta Color.to_hsl(Color.hsl(h, 100, 50)).h, h, 0.25
+      end
+
+      for h <- [0, 24, 359, 384, -336] do
+        assert Color.hsl(h * 1.0, 80, 40) === Color.hsl(h, 80, 40)
+      end
+    end
+
     @tag verifies: "color-conversions-exact"
     property "lab of to_lab is the color, and a gray has a and b zero" do
       check all(r <- integer(0..255), g <- integer(0..255), b <- integer(0..255)) do
