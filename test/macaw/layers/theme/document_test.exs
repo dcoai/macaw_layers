@@ -56,9 +56,10 @@ defmodule Macaw.Layers.Theme.DocumentTest do
       assert node.colors["info"] === ~RGB"#2f5d8a"
       assert node.styles == strings(@house.styles)
       # Every field but a counterpart the theme does not declare, root defaults it does not
-      # set, and the host's extensions, which never travel.
+      # set, and the host's extensions and what they add, which never travel.
       assert Map.keys(node) |> Enum.sort() ==
-               (Map.keys(Map.from_struct(@house)) -- [:dark, :light, :defaults, :extensions])
+               (Map.keys(Map.from_struct(@house)) --
+                  [:dark, :light, :defaults, :extensions, :added])
                |> Enum.sort()
     end
 

@@ -224,10 +224,13 @@ defmodule Macaw.Layers.Color do
 
   def name?(_name), do: false
 
-  @doc "Gets a named color's hex value"
+  @doc "Gets a named color's hex value, the name read in any case."
   @spec named(String.t()) :: String.t() | nil
   def named(name) when is_binary(name) do
-    Map.get(Names.table(), String.downcase(name))
+    # The table's names are lower case: one spelled so is read as given, and only another
+    # is downcased.
+    table = Names.table()
+    Map.get(table, name) || Map.get(table, String.downcase(name))
   end
 
   @doc "Returns all named color names"

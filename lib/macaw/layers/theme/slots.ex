@@ -2,7 +2,8 @@ defmodule Macaw.Layers.Theme.Slots do
   @moduledoc false
   # The series slots `"series_1"` … and the style series names `"style_1"` …, names and so
   # strings (spec/04 §2.1): a theme holds at most 64 of each, far past the categories a
-  # reader can tell apart by color.
+  # reader can tell apart by color. Each set is a tuple, so a slot's name is `elem/2`, the
+  # same cost at slot 1 as at slot 64 (spec/04 §2.7).
 
   @series ~w(
     series_1 series_2 series_3 series_4 series_5 series_6 series_7 series_8 series_9 series_10
@@ -23,17 +24,21 @@ defmodule Macaw.Layers.Theme.Slots do
     style_61 style_62 style_63 style_64
   )
 
+  @max length(@series)
+  @series_names List.to_tuple(@series)
+  @style_names List.to_tuple(@style_series)
+
   @doc false
   @spec max() :: pos_integer()
-  def max, do: length(@series)
+  def max, do: @max
 
   @doc false
   # The series slot `"series_k"`, `k` in `1..max()`.
   @spec series(pos_integer()) :: String.t()
-  def series(k) when is_integer(k) and k >= 1 and k <= 64, do: Enum.at(@series, k - 1)
+  def series(k) when is_integer(k) and k >= 1 and k <= @max, do: elem(@series_names, k - 1)
 
   @doc false
   # The style series name `"style_k"`, `k` in `1..max()`.
   @spec style(pos_integer()) :: String.t()
-  def style(k) when is_integer(k) and k >= 1 and k <= 64, do: Enum.at(@style_series, k - 1)
+  def style(k) when is_integer(k) and k >= 1 and k <= @max, do: elem(@style_names, k - 1)
 end

@@ -98,11 +98,20 @@ defmodule Macaw.Layers.Color.Typed do
 
   @doc false
   # What a fault says of text given where a color belongs: a string is never a color, and
-  # the two edges that read one (spec/04 §1.6).
+  # the two edges that read one (spec/04 §1.6). Text that spells no color is told so, and
+  # given no `~RGB` of itself, which would not compile.
   @spec text_hint(String.t()) :: String.t()
   def text_hint(text) when is_binary(text) do
-    "#{inspect(text)} is text, and a string is never a color: read it with " <>
-      "Macaw.Layers.Color.parse!/1, or write ~RGB#{inspect(text)}"
+    case Color.parse(text) do
+      %Color{} ->
+        "#{inspect(text)} is text, and a string is never a color: read it with " <>
+          "Macaw.Layers.Color.parse!/1, or write ~RGB#{inspect(text)}"
+
+      nil ->
+        "#{inspect(text)} is text, and a string is never a color, nor does it spell one " <>
+          "(hex, rgb(), hsl() or a CSS keyword): write a literal color, ~RGB\"#3b6fa8\", " <>
+          "or name one of the table, {:color, name}"
+    end
   end
 
   @doc false

@@ -147,6 +147,21 @@ defmodule Macaw.Layers.Theme.ThemeTest do
     end
 
     @tag verifies: "themes-colors-terms"
+    test "text that spells no color is told so, and offered no ~RGB of itself" do
+      assert {:error, [{[:colors, "brand"], {:contract, message}}]} =
+               Theme.new(colors: %{brand: "nope"})
+
+      assert message =~ ~s("nope" is text, and a string is never a color, nor does it spell one)
+      refute message =~ ~s(~RGB"nope")
+
+      # Text that does spell a color is still pointed at the two edges that read it.
+      assert {:error, [{[:colors, "brand"], {:contract, spelled}}]} =
+               Theme.new(colors: %{brand: "steelblue"})
+
+      assert spelled =~ ~s(read it with Macaw.Layers.Color.parse!/1, or write ~RGB"steelblue")
+    end
+
+    @tag verifies: "themes-colors-terms"
     test "a string is never a color: text in a color field is a fault, naming parse/1 and ~RGB" do
       assert Theme.new(axis: "#555") == {:error, [{[:axis], {:type, :color}}]}
 

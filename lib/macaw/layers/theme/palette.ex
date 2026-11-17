@@ -4,7 +4,7 @@ defmodule Macaw.Layers.Theme.Palette do
   import Macaw.Layers.Names, only: [is_name: 1]
 
   alias Macaw.Layers.Fragment
-  alias Macaw.Layers.Theme.Names
+  alias Macaw.Layers.Theme.{Names, Slots}
 
   # The style palette of a theme (spec/04 §2.4, visualize D-171, D-172): its fixed names in five
   # groups, the built-in entries every built-in theme shares, written in compound parts, and
@@ -21,6 +21,9 @@ defmodule Macaw.Layers.Theme.Palette do
   @furniture ~w(axis grid label title caption value annotation)
   @modifiers ~w(bold italic thin thick dashed dotted outline)
   @text_furniture @furniture -- ["grid"]
+  # The fixed names as a set, so a name is tested by one map read.
+  @fixed Map.new(@roles ++ @states ++ @furniture ++ @modifiers, &{&1, true})
+  @max_series Macaw.Layers.Theme.Slots.max()
 
   # The parts that carry hue: a paint's color, which everything else an entry says is
   # visible without.
@@ -36,7 +39,7 @@ defmodule Macaw.Layers.Theme.Palette do
              dash = Enum.at(@dashes, rem(k - 1, length(@dashes)))
              stroke = %{type: :solid, color: {:series, k}, width: 1.5}
 
-             {Macaw.Layers.Theme.Slots.style(k),
+             {Slots.style(k),
               %{
                 fill: %{type: :solid, color: {:series, k}},
                 stroke: if(dash, do: Map.put(stroke, :dash, dash), else: stroke),
@@ -213,15 +216,69 @@ defmodule Macaw.Layers.Theme.Palette do
     end
   end
 
-  defp own_series(styles) do
-    1..Macaw.Layers.Theme.Slots.max()
-    |> Enum.map(&series_name/1)
-    |> Enum.take_while(&Map.has_key?(styles, &1))
+  # The style series names `styles` holds, `"style_1"` up to the first gap: it reads the
+  # slots it answers and the first missing one, never all of them.
+  defp own_series(styles), do: own_series(styles, 1)
+
+  defp own_series(styles, k) do
+    if k <= @max_series and Map.has_key?(styles, Slots.style(k)),
+      do: [Slots.style(k) | own_series(styles, k + 1)],
+      else: []
   end
 
   @doc false
+  # Whether `name` is of the palette whose own entries are `styles` and whose extensions
+  # add `extra`, `name in names(series(styles), extra)` answered without building the list
+  # (spec/04 §2.7): a fixed name and an extension's by one map read, `"style_k"` by
+  # reading the series' slots up to `k`.
+  @spec name?(map(), map(), String.t()) :: boolean()
+  def name?(styles, extra, name) when is_binary(name) do
+    is_map_key(@fixed, name) or is_map_key(extra, name) or series_name?(styles, name)
+  end
+
+  defp series_name?(styles, name) do
+    case series_index(name) do
+      k when is_integer(k) and k >= 1 and k <= @max_series ->
+        Slots.style(k) == name and run?(series_source(styles), 1, k)
+
+      _other ->
+        false
+    end
+  end
+
+  # Whether the slots `j..k` of a series all hold an entry.
+  defp run?(_styles, j, k) when j > k, do: true
+  defp run?(styles, j, k), do: Map.has_key?(styles, Slots.style(j)) and run?(styles, j + 1, k)
+
+  @doc false
+  # The style series name `{:style, i}` reads, cycling over `series(styles)`: `"style_i"`
+  # while the series is that long, found by reading its slots up to `i` or its first gap,
+  # whichever is first (spec/04 §2.7).
+  @spec series_at(map(), pos_integer()) :: String.t()
+  def series_at(styles, i) when is_integer(i) and i >= 1,
+    do: series_at(series_source(styles), i, 1)
+
+  defp series_at(styles, i, k) do
+    cond do
+      k > @max_series or not Map.has_key?(styles, Slots.style(k)) ->
+        Slots.style(rem(i - 1, k - 1) + 1)
+
+      k == i ->
+        Slots.style(k)
+
+      true ->
+        series_at(styles, i, k + 1)
+    end
+  end
+
+  # The entries a palette's series is read from: its own when it holds `"style_1"`, else
+  # the default palette's (spec/04 §2.4, Fallback), as `series/1` falls back.
+  defp series_source(styles),
+    do: if(Map.has_key?(styles, Slots.style(1)), do: styles, else: @builtin)
+
+  @doc false
   @spec series_name(pos_integer()) :: String.t()
-  def series_name(k), do: Macaw.Layers.Theme.Slots.style(k)
+  def series_name(k), do: Slots.style(k)
 
   @doc false
   # The palette's names but its series, which a theme cannot add to (spec/04 §2.4).

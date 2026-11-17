@@ -10,7 +10,7 @@ defmodule Macaw.Layers.Theme.Table do
 
   alias Macaw.Layers.{Color, Theme}
   alias Macaw.Layers.Color.Typed
-  alias Macaw.Layers.Theme.{Contract, Extension, Names}
+  alias Macaw.Layers.Theme.{Contract, Names}
 
   # The CSS named colors as literals, read once when this compiles.
   @css_colors Map.new(Color.named_colors(), &{&1, Color.parse!(&1)})
@@ -22,10 +22,7 @@ defmodule Macaw.Layers.Theme.Table do
 
   @doc false
   @spec extra_colors(Theme.t()) :: map()
-  def extra_colors(%Theme{extensions: extensions}) when is_list(extensions),
-    do: Extension.colors(extensions)
-
-  def extra_colors(%Theme{}), do: %{}
+  def extra_colors(%Theme{} = theme), do: Theme.added(theme).colors
 
   @doc false
   # A name's entry, or `nil` when the table has no such name. A theme lacking a role takes
@@ -45,25 +42,26 @@ defmodule Macaw.Layers.Theme.Table do
   def literal(theme, name), do: literal(theme, Names.name(name), [])
 
   defp literal(theme, name, seen) do
-    if name in seen do
-      nil
-    else
-      case lookup(theme, name) do
-        %Color{} = literal ->
-          literal
+    if name in seen, do: nil, else: entry_literal(theme, name, lookup(theme, name), seen)
+  end
 
-        {:ramp, ramp, t} ->
-          with({:ok, literal} <- Theme.ramp(theme, ramp, t), do: literal, else: (_ -> nil))
+  # The literal a name's entry, already looked up, reaches.
+  defp entry_literal(theme, name, entry, seen) do
+    case entry do
+      %Color{} = literal ->
+        literal
 
-        {:color, other} ->
-          literal(theme, Names.name(other), [name | seen])
+      {:ramp, ramp, t} ->
+        with({:ok, literal} <- Theme.ramp(theme, ramp, t), do: literal, else: (_ -> nil))
 
-        %{500 => %Color{} = base} ->
-          base
+      {:color, other} ->
+        literal(theme, Names.name(other), [name | seen])
 
-        value ->
-          Typed.resolve(value, theme, :literal)
-      end
+      %{500 => %Color{} = base} ->
+        base
+
+      value ->
+        Typed.resolve(value, theme, :literal)
     end
   end
 
@@ -179,7 +177,8 @@ defmodule Macaw.Layers.Theme.Table do
     cond do
       not Map.has_key?(steps, 500) ->
         {:error,
-         "pinned steps must include 500, the name's own color; got #{inspect(Map.keys(steps))}"}
+         "pinned steps must include 500, the name's own color; got " <>
+           inspect(Map.keys(steps), charlists: :as_lists)}
 
       bad = Enum.find(Map.keys(steps), &(not (is_integer(&1) and &1 >= 0 and &1 <= 1000))) ->
         {:error, "a pinned step is an integer in 0..1000, got #{inspect(bad)}"}
@@ -253,10 +252,18 @@ defmodule Macaw.Layers.Theme.Table do
         {:ok, {:color, Enum.at(series, k - 1)}}
 
       _other ->
-        cond do
-          lookup(theme, slot) == nil -> {:error, {:unknown_slot, slot}}
-          literal = literal(theme, slot) -> {:ok, {:color, literal}}
-          true -> {:error, {:unresolved_color, slot}}
+        name = Names.name(slot)
+
+        # One lookup: the entry found is the one its literal is read from.
+        case lookup(theme, name) do
+          nil ->
+            {:error, {:unknown_slot, slot}}
+
+          entry ->
+            case entry_literal(theme, name, entry, []) do
+              nil -> {:error, {:unresolved_color, slot}}
+              literal -> {:ok, {:color, literal}}
+            end
         end
     end
   end

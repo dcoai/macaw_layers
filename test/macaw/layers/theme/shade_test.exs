@@ -103,6 +103,14 @@ defmodule Macaw.Layers.Theme.ShadeTest do
     end
 
     @tag verifies: "themes-color-table-lookup"
+    test "pinned steps missing 500 name their keys as integers, never as a charlist" do
+      assert {:error, [{[:colors, "brand"], {:contract, message}}]} =
+               Theme.new(colors: %{brand: %{100 => ~RGB"#fde8e8"}})
+
+      assert message == "pinned steps must include 500, the name's own color; got [100]"
+    end
+
+    @tag verifies: "themes-color-table-lookup"
     test "pinned steps hold their contract, each refusal a fault at the entry" do
       for {steps, words} <- [
             {%{100 => ~RGB"#fde8e8"}, "pinned steps must include 500"},

@@ -466,6 +466,20 @@ each palette contract refuses its fault with the theme, the entry and the measur
 every built-in theme meets the floors and every contract; floors refuses text under 4.5:1, an axis or series color under 3:1, a grid under 1.2:1 and a surface equal to the grid
 ```
 
+### 2.7 The cost of a lookup {#themes-lookup-cost}
+
+A frame resolves its styles and colors through the theme on every tick, so **a lookup costs the same whatever the size of the palette.** `style/2` reads only what its answer needs: a fixed name of §2.4, or an extension's, is one test of a set; `"style_k"` reads the series' slots up to `k`, and `{:style, i}` up to `i` or the series' first gap, whichever comes first, never all 64; and a slot's name is read by its position, not by walking a list. What a theme's extensions add, their `styles/0` and `colors/0` normalized and the style type (§3.4), is worked out once, when `new/1`, `merge/2` or a document's reader builds the theme, and kept on the theme as a value, so neither `style/2` nor a color lookup normalizes them per call; a theme whose `extensions` were changed by hand works them out again rather than read what was kept for another list. A name of the color table is looked up once to resolve it, and the CSS named colors are held as parsed literals.
+
+On the default theme `style(theme, "focused")` is about 40 reductions, where it was about 3,150, and a palette of 8 style series and one of 64 answer at the same cost. The answers are unchanged: the same entry, byte for byte in the stylesheet goldens.
+
+```test:themes-style-cost
+style/2 of a fixed name, an extension's name, "style_k" and {:style, i} costs the same reductions on a palette of 8 style series and of 64, under a pinned bound, and resolving names on a theme with a colorless extension costs what it does without one
+```
+
+```test:themes-style-answers
+over generated palettes, gaps and extensions, style/2 answers a name iff style_names/1 lists it, and {:style, i} the entry of the series name it cycles to; unknown names and terms keep their faults
+```
+
 ## 3. Resolution, the ink and extensions {#themes-rules}
 
 ### 3.1 Resolution {#themes-resolution}

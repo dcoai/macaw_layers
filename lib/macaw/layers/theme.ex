@@ -145,7 +145,11 @@ defmodule Macaw.Layers.Theme do
             title_size: 16,
             dark: nil,
             light: nil,
-            extensions: []
+            extensions: [],
+            # What `extensions` adds, normalized once when the theme is built (§2.7): the
+            # list it was worked out for, and the answer. A lookup reads it while the list
+            # is the theme's own, and works it out afresh for a struct whose list changed.
+            added: {[], %{styles: %{}, colors: %{}, style_type: Macaw.Layers.Theme.Style}}
 
   @typedoc """
   One of the four ramps whose meaning the library fixes (§2.3): `"status"`, `"thermal"`,
@@ -183,7 +187,8 @@ defmodule Macaw.Layers.Theme do
           title_size: number(),
           dark: String.t() | nil,
           light: String.t() | nil,
-          extensions: [module()]
+          extensions: [module()],
+          added: {[module()], %{styles: map(), colors: map(), style_type: module()}}
         }
 
   # The slots are names, strings (§2.1); each fixed slot reads the field it names.
@@ -401,7 +406,8 @@ defmodule Macaw.Layers.Theme do
   cycles over the style series; in a role's entry `:cue` becomes the role's dash and glyph,
   a solid dash leaving the key out. `{:ok, style}`, or a name not of the palette as
   `{:unknown_style, name}` at `[]`, and anything that is neither a name nor `{:style, i}`,
-  `i` a positive integer, as `{:type, :style_name}`.
+  `i` a positive integer, as `{:type, :style_name}`. It reads only what its answer needs,
+  so it costs the same whatever the size of the palette (§2.7).
 
       iex> Macaw.Layers.Theme.style(Macaw.Layers.Theme.default(), :warning)
       {:ok, %{fill: %{type: :solid, color: {:color, "warning"}}, stroke: %{type: :solid, color: {:color, "warning"}, dash: "6 3"}, marker: %{shape: :triangle}}}
@@ -409,17 +415,15 @@ defmodule Macaw.Layers.Theme do
       {:ok, %{opacity: 0.25}}
   """
   @spec style(t(), style_name()) :: {:ok, map()} | {:error, [Macaw.Layers.Fault.t(), ...]}
-  def style(%__MODULE__{} = theme, {:style, i}) when is_integer(i) and i >= 1 do
-    series = theme |> own_styles() |> Palette.series()
-    style(theme, Enum.at(series, rem(i - 1, length(series))))
-  end
+  def style(%__MODULE__{} = theme, {:style, i}) when is_integer(i) and i >= 1,
+    do: {:ok, entry(theme, Palette.series_at(own_styles(theme), i))}
 
   def style(%__MODULE__{} = theme, name) when is_atom(name) and name not in [nil, true, false],
     do: style(theme, Names.name(name))
 
   def style(%__MODULE__{} = theme, name) when is_binary(name) do
-    if name in style_names(theme),
-      do: {:ok, cued(name, composed(theme, name))},
+    if Palette.name?(own_styles(theme), extra_styles(theme), name),
+      do: {:ok, entry(theme, name)},
       else: {:error, [{[], {:unknown_style, name}}]}
   end
 
@@ -437,7 +441,10 @@ defmodule Macaw.Layers.Theme do
   # Every palette entry of the theme by name, each as `style/2` answers it.
   @spec palette(t()) :: %{String.t() => map()}
   def palette(%__MODULE__{} = theme),
-    do: theme |> style_names() |> Map.new(&{&1, cued(&1, composed(theme, &1))})
+    do: theme |> style_names() |> Map.new(&{&1, entry(theme, &1)})
+
+  # A palette name's entry as `style/2` answers it, its role cues placed.
+  defp entry(theme, name), do: cued(name, composed(theme, name))
 
   # A theme `new/1` built holds no entry that does not compose; a struct written by hand
   # may, and its entry then lays nothing.
@@ -453,19 +460,31 @@ defmodule Macaw.Layers.Theme do
 
   @doc false
   @spec extra_styles(t()) :: map()
-  def extra_styles(%__MODULE__{extensions: extensions}) when is_list(extensions),
-    do: Extension.styles(extensions)
-
-  def extra_styles(%__MODULE__{}), do: %{}
+  def extra_styles(%__MODULE__{} = theme), do: added(theme).styles
 
   @doc false
   # The style type the palette stacks with (§2.4, §3.4): an extension's, else
   # `Macaw.Layers.Theme.Style`.
   @spec style_type(t()) :: module()
-  def style_type(%__MODULE__{extensions: extensions}) when is_list(extensions),
-    do: Extension.style_type(extensions)
+  def style_type(%__MODULE__{} = theme), do: added(theme).style_type
 
-  def style_type(%__MODULE__{}), do: Macaw.Layers.Theme.Style
+  @doc false
+  # What the theme's extensions add, normalized (§2.7): the one the theme keeps while its
+  # list is the one it was worked out for, else worked out now.
+  @spec added(t()) :: Extension.added()
+  def added(%__MODULE__{extensions: extensions, added: {extensions, added}}), do: added
+
+  def added(%__MODULE__{extensions: extensions}) when is_list(extensions),
+    do: Extension.added(extensions)
+
+  def added(%__MODULE__{}), do: Extension.added([])
+
+  @doc false
+  # The theme with what its extensions add worked out and kept, for a theme whose
+  # extensions are checked (`check_extensions/1`).
+  @spec keep_added(t()) :: t()
+  def keep_added(%__MODULE__{extensions: extensions} = theme),
+    do: %{theme | added: {extensions, Extension.added(extensions)}}
 
   defp cued(name, entry) do
     if name in @role_slots and is_map(entry) do

@@ -197,6 +197,21 @@ defmodule Macaw.Layers.Theme.Extension do
   @spec colors([module()]) :: %{String.t() => term()}
   def colors(extensions), do: Enum.reduce(extensions, %{}, &Map.merge(&2, names(&1, :colors)))
 
+  @typedoc false
+  @type added :: %{styles: map(), colors: map(), style_type: module()}
+
+  @doc false
+  # What a list of extensions adds, normalized: its styles, its colors and the style type
+  # the palette stacks with. A theme works it out once, when it is built, and keeps it
+  # (`Macaw.Layers.Theme`'s `added`, spec/04 §2.7), so no lookup normalizes per call.
+  @spec added([module()]) :: added()
+  def added(extensions),
+    do: %{
+      styles: styles(extensions),
+      colors: colors(extensions),
+      style_type: style_type(extensions)
+    }
+
   @doc """
   The words the extensions' styles and defaults use, as the JSON reader's vocabulary
   (`Macaw.Layers.Form.read/3`'s `vocabulary:`): what a host gives a bundle holding

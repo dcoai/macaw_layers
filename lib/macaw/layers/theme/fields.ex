@@ -24,7 +24,8 @@ defmodule Macaw.Layers.Theme.Fields do
     with {:ok, fields} <- names(fields),
          :ok <- faults(variables(fields, [])),
          :ok <- faults(shape(fields, Keyword.get(opts, :roles, false))) do
-      theme = Theme.build(base, Map.put(fields, :extensions, extensions))
+      theme =
+        base |> Theme.build(Map.put(fields, :extensions, extensions)) |> Theme.keep_added()
 
       case Theme.unsafe(theme) ++ Enum.map(Theme.violations(theme), &contract/1) do
         [] -> {:ok, theme}
