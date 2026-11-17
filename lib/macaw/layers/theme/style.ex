@@ -9,7 +9,7 @@ defmodule Macaw.Layers.Theme.Style do
   A list entry of the palette is `Macaw.Layers.Fragment.stack/2` of its layers, a left
   fold. This type has no hooks; an adopter whose style grammar has its own rules gives a
   style type with its own `normalize/4` and `under/3` through
-  `Macaw.Layers.Theme.Extension.style_type/0` (spec/04 §3.4), and the palette stacks with
+  `c:Macaw.Layers.Theme.Extension.style_type/0` (spec/04 §3.4), and the palette stacks with
   it in `Macaw.Layers.Theme.style/2`, its list entries and its contracts alike.
 
       iex> Macaw.Layers.Fragment.stack(Macaw.Layers.Theme.Style, [

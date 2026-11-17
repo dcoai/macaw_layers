@@ -18,7 +18,7 @@ defmodule Macaw.Layers.Theme.Document do
       (`Macaw.Layers.Form`, `Macaw.Layers.Color.Form`), every name in `ramps`, `colors`,
       `styles` and `defaults` a string, as the theme holds it, and every word (an entry's
       keys and atom values) read from the library's vocabulary and the registered
-      extensions' words (`Macaw.Layers.Theme.Extension.words/0`).
+      extensions' words (`c:Macaw.Layers.Theme.Extension.words/0`).
 
   `from_map/2` judges the value as terms, after the version check, with no form written
   or read; `from_json/2` reads the JSON form through the adapter's gates (spec/01 §5: the
@@ -88,7 +88,7 @@ defmodule Macaw.Layers.Theme.Document do
 
   @doc """
   The JSON document, `{:ok, json}`, stamped `\"$version\"`, its words written with the
-  theme's extensions' (`Macaw.Layers.Theme.Extension.words/0`).
+  theme's extensions' (`c:Macaw.Layers.Theme.Extension.words/0`).
   """
   @spec to_json(Theme.t()) :: {:ok, String.t()} | {:error, [Fault.t(), ...]}
   def to_json(%Theme{} = theme) do

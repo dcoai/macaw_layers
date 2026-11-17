@@ -340,7 +340,7 @@ defmodule Macaw.Layers.Fragment do
 
   @doc """
   Whether the map at `path` in a document of the type is a name map (spec/02 §9), derived
-  from the type's specs, for a type's `Macaw.Layers.Form.name_map?/1` to call. Walking the
+  from the type's specs, for a type's `c:Macaw.Layers.Form.name_map?/1` to call. Walking the
   path from the root node: a `:union` or `:deep` key holds a name map, whose every entry is
   a node of the key's `element` kind; a key with a `node` kind leads to a node of it, and
   so does a singular wrapper key at the root; a `:concat` key holds a list whose every

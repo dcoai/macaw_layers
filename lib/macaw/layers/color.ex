@@ -15,7 +15,7 @@ defmodule Macaw.Layers.Color do
   `parse/1` reads untrusted text and answers `nil` for anything it does not read; it never
   raises. Lab is CIE L\\*a\\*b\\* against D50 with d3-color's constants, so `lab/4` of
   `to_lab/1` is the color again; OKLab is Ottosson's, and a color built from OKLab or
-  OKLCH is brought into sRGB by CSS Color 4's gamut mapping (`Macaw.Layers.Color.Ok`).
+  OKLCH is brought into sRGB by CSS Color 4's gamut mapping.
   `Macaw.Layers.Color.Vision` simulates the dichromacies.
 
   Ported from visualize's `Visualize.Color` and `Visualize.Color.OK`.
