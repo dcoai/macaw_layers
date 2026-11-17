@@ -392,7 +392,7 @@ over generated style nodes, Theme.Style's stack of two layers and of a list is t
 
 ### 2.5 The built-in themes {#themes-builtins}
 
-Every color below is a literal `%Color{}`, written here by its hex and in the source by `~RGB`: the values, the resolution of every slot and name, the stylesheet and the answers of `check/1` and `floors/1` are those of the themes that held them as text (v0.2.4).
+Every color below is a literal `%Color{}`, written here by its hex and in the source by `~RGB`: the values, the resolution of every slot and name, the stylesheet and the answers of `check/1` and `floors/1` are those of the themes that held them as text, before #12.
 
 | Field | `default/0` | `dark/0` |
 |---|---|---|
@@ -423,7 +423,7 @@ each built-in theme has the table's values and pairs default with dark; color_sa
 ```
 
 ```test:themes-colors-goldens
-every slot, name, series and ramp position of every built-in and of a host theme resolves to parse! of its v0.2.4 hex and its CSS to v0.2.4's; their stylesheet is v0.2.4's byte for byte; check, violations and floors answer as on v0.2.4
+every slot, name, series and ramp position of every built-in and of a host theme resolves to parse! of the hex it held as text before #12, and its CSS, its stylesheet byte for byte, and check, violations and floors are as they were then
 ```
 
 ### 2.6 Contracts and contrast {#themes-contracts}
@@ -590,7 +590,7 @@ A theme is stored and shipped as a value, so it is a **document** (spec/01): `Ma
 
 **Fragment rules:** `ramps`, `colors`, `styles` and `defaults` are `:union` name maps, and every other key is `:override`, so a theme stacks over a built-in as `new/1` merges (§2.5).
 
-**Names are strings.** The four are name maps (`name_map?/1` by `Fragment.name_map?/2`, spec/01 §6), whose names are strings (spec/01 §1), as the theme holds them (§2.1): `node/1`, and so `fragment/1`, `to_map/1` and `to_json/1`, writes the theme's names as they are, so a theme fragment is written by the JSON adapter like any other (`Form.to_map/2`, a bundle's entry), and the JSON form's names read back as the strings they are. The theme's own `name` and its `dark` and `light` are names too, written as JSON strings (`"dark": "dark"`); a node built in Elixir spelling one as an atom reads as its string. Version 1 (macaw_layers 0.2.4) wrote a built-in's as a `$atom`; the step to version 2 makes it the string it spells, and at version 2 the JSON form spells them as strings only. Reading has one path: `from_map/2` and `from_json/2` give the node to the theme's one normalization (§2.1), so a node built in Elixir with atom names reads as the same theme, and a value giving one name both as its atom and as its string in one name map is `{:duplicate, :name}` at `[:theme, map, name]`. `Form.to_map/2` refuses a node with atom names, `{:type, :name}` at each. The words of an entry are read by the JSON adapter against the library's vocabulary (`Macaw.Layers.Theme.Words`: the fields, the style parts and their keys, the built-in palette's atom values and the font slots' words) and the given extensions' (§3.4).
+**Names are strings.** The four are name maps (`name_map?/1` by `Fragment.name_map?/2`, spec/01 §6), whose names are strings (spec/01 §1), as the theme holds them (§2.1): `node/1`, and so `fragment/1`, `to_map/1` and `to_json/1`, writes the theme's names as they are, so a theme fragment is written by the JSON adapter like any other (`Form.to_map/2`, a bundle's entry), and the JSON form's names read back as the strings they are. The theme's own `name` and its `dark` and `light` are names too, written as JSON strings (`"dark": "dark"`); a node built in Elixir spelling one as an atom reads as its string. Version 1 (written before #12) wrote a built-in's as a `$atom`; the step to version 2 makes it the string it spells, and at version 2 the JSON form spells them as strings only. Reading has one path: `from_map/2` and `from_json/2` give the node to the theme's one normalization (§2.1), so a node built in Elixir with atom names reads as the same theme, and a value giving one name both as its atom and as its string in one name map is `{:duplicate, :name}` at `[:theme, map, name]`. `Form.to_map/2` refuses a node with atom names, `{:type, :name}` at each. The words of an entry are read by the JSON adapter against the library's vocabulary (`Macaw.Layers.Theme.Words`: the fields, the style parts and their keys, the built-in palette's atom values and the font slots' words) and the given extensions' (§3.4).
 
 **Reading.** A theme document is judged on its value, never on a form of it (spec/01 §5):
 1. **the value's way in:** `from_map/2` checks the value's `version` against the line (`{[], {:newer_schema, needs, this}}`, or `{["$version"], {:type, :pos_integer}}`), nothing of a newer document judged, and writes and reads no form; `from_json/2` reads the JSON form through the JSON adapter (`Form.read/3`): the limits, the version, the migration, the recount, then the value from the map form;
@@ -614,7 +614,7 @@ a theme round-trips through its value and JSON form, the built-ins and host them
 ```
 
 ```test:themes-document-v1-step
-a v0.2.4 version 1 document of every built-in and of a host theme with pinned steps, transforms and literal paints reads to the same theme, also as a bundle's entry; the step tags every color position and leaves text it does not read, refused at its path; a version 2 document holding text where a color belongs is refused
+a version 1 document of every built-in and of a host theme with pinned steps, transforms and literal paints reads to the same theme, also as a bundle's entry; the step tags every color position and leaves text it does not read, refused at its path; a version 2 document holding text where a color belongs is refused
 ```
 
 ```test:themes-document-value

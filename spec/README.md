@@ -5,7 +5,7 @@
 | File | Covers | Status |
 |---|---|---|
 | [00 — Overview](00-overview.md) | what `macaw_layers` holds, what it depends on, the order it is built in | |
-| [01 — The document kernel](01-kernel.md) | names, vocabularies, faults and the formatter, version lines, the gates, the forms and tags, the digest, untrusted strings | §1–§7 implemented (v0.1.0); §8 implemented (v0.4.0, macaw#100) |
+| [01 — The document kernel](01-kernel.md) | names, vocabularies, faults and the formatter, version lines, the gates, the forms and tags, the digest, untrusted strings | §1–§7 implemented (macaw_compose#56); §8 implemented (#25–#27, macaw#100) |
 | [02 — Fragments and stacking](02-fragments.md) | fragments, composites, use sites, stacking, masks, `explain` | order-of-work step 7 (#94) |
 | [03 — Stores and references](03-stores.md) | the store behavior, references, bundles, ids on object storage | order-of-work step 7 (#94) |
 | [04 — Themes](04-themes.md) | rules and delivery | order-of-work step 7 (#94) |
