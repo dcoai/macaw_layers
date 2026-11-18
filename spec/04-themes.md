@@ -77,6 +77,13 @@ every constructor builds the canonical struct, its fields floats in range and no
   - `interpolate_hsl/3` and `interpolate_hcl/3` take the shorter hue arc.
   - `interpolate_lab/3` interpolates in Lab.
   - Every result other than RGB passes through its constructor and is rounded. `t` is not clamped; the result's fields are, as every constructor's are (§1.1).
+  - **`interpolate(a, b, space, opts \\ [])` blends in every space a color is built in** (#43): `space` is `:rgb`, `:hsl`, `:hsl_long`, `:lab`, `:hcl`, `:hcl_long`, `:oklab` or `:oklch`, and it answers `{:ok, fun}`, `fun` a function of a number `t`, not clamped. `fun.(0)` is `a` and `fun.(1)` is `b`, exactly; between them each result is built by the space's constructor (`rgb/4`, `hsl/4`, `lab/4`, `hcl/4`, `oklab/4`, `oklch/4`), so it is within that constructor's clamping, rounding or gamut mapping. Opacity is linear in every space, never premultiplied, as d3's is.
+    - `:rgb` is linear per channel, `interpolate_rgb/3`'s result. `gamma: y`, a positive number, is d3's `interpolateRgb.gamma(y)`: each channel, in `0..1`, is `(a^y + t (b^y − a^y))^(1/y)`, its base clamped to `0..1`. No other space takes `gamma:`.
+    - `:hsl` and `:hsl_long` are visualize's HSL, as macaw_frame's `Macaw.Draw.Interpolate` copied it (macaw_frame spec/07 §17), so that it can delegate here with its results unchanged: `s`, `l` linear, a gray's hue and saturation 0, the hue `h₀ + Δh·t` wrapped into `[0, 360)`, `Δh` the shorter arc for `:hsl` and the longer for `:hsl_long`. d3 differs at a gray, whose hue it holds missing, and its `interpolateHslLong` steps the hue as numbers, the shorter arc when that is under 180°.
+    - `:lab` is d3's `interpolateLab`: `l`, `a` and `b` linear.
+    - `:hcl` and `:hcl_long` are d3's `interpolateHcl`, the hue the shorter or the longer arc: a color with `a = b = 0` has no hue, and black and white (`l` at 0 or 100) no chroma either; a missing component takes the other color's, and a result with either missing is the gray `lab(l, 0, 0)`.
+    - `:oklab` is CSS Color 4 §12's interpolation in OKLab, and so `color-mix(in oklab, …)` of opaque colors; `:oklch` its OKLCH with the shorter hue, a gray's hue (chroma under `4e-6`) powerless and taking the other's.
+    - A fault, every one by path: an endpoint that is no literal color `{:type, :color}` at `[:a]` or `[:b]`, a space it doesn't know `{:enum, spaces}` at `[:space]`, options that are no keyword list `{:type, :keyword}` at `[:opts]`, a `gamma:` that is no positive number `{:type, :positive}` at `[:gamma]`, and an option the space doesn't take `:unknown_key` at its key.
 - **OKLab and OKLCH** (Björn Ottosson, 2020; CSS Color 4 §9).
   - `to_oklab/1` is `%{l, a, b, opacity}`, and `to_oklch/1` is `%{l, c, h, opacity}`, with `l` in `0..1` and `h` in `[0, 360)`.
   - `oklab/3,4` and `oklch/3,4` build a color, **gamut-mapped** by CSS Color 4 §13.2: chroma is reduced in OKLCH by binary search until the clipped color is within a ΔEOK of 0.02, and a result too light or too dark becomes white or black.
@@ -84,6 +91,22 @@ every constructor builds the canonical struct, its fields floats in range and no
 
 ```test:color-hsl-fraction
 hsl/4 keeps a fractional hue: hsl(30.5, 100, 50) is rgb(255, 130, 0) where hsl(30, 100, 50) is rgb(255, 128, 0), a fractional hue wraps as a whole one does, a fractional hue round-trips through to_hsl/1 to within the channels' rounding, and a whole-number float hue gives the integer hue's color
+```
+
+```test:color-interpolate-d3
+interpolate/4 in rgb, with gamma 2.2 and 3 too, hsl, hsl_long, lab, hcl and hcl_long gives d3-interpolate's colors at t 0.2, 0.5 and 0.8, its own tests' values among them, to the whole channel, as d3 writes them; a gray's missing hue and black's and white's missing chroma take the other's in hcl; opacity is linear in every space to 1e-12
+```
+
+```test:color-interpolate-frame
+on opaque 8-bit endpoints and any t, interpolate/4 in rgb, rounded to 8 bits, and in hsl and hsl_long, as it is, equals macaw_frame's Macaw.Draw.Interpolate rgb/2, hsl/2 and hsl_long/2; hsl_long and hcl_long take the longer arc where d3's long variants step the hue as numbers
+```
+
+```test:color-interpolate-ends
+interpolate/4 answers a and b exactly at t 0 and 1 in every space, gamma included, and a literal color at any t; rgb is interpolate_rgb/3, lab and oklab are their constructors of the linear components, oklab is CSS's color-mix in oklab to half a channel, and oklch takes the shorter hue, a gray's hue from the other color, gamut-mapped by oklch/4
+```
+
+```test:color-interpolate-values
+interpolate/4 answers a non-color endpoint, an unknown space, options that are no keyword list, a gamma that is no positive number and an option the space doesn't take as faults by path, all of them at once, and over any terms answers {:ok, fun} or faults Fault.format words, never a raise
 ```
 
 ```test:color-conversions-exact

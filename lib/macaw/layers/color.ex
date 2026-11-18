@@ -21,7 +21,7 @@ defmodule Macaw.Layers.Color do
   Ported from visualize's `Visualize.Color` and `Visualize.Color.OK`.
   """
 
-  alias Macaw.Layers.Color.{Names, Ok, Typed}
+  alias Macaw.Layers.Color.{Interpolate, Names, Ok, Typed}
 
   defstruct r: 0.0, g: 0.0, b: 0.0, opacity: 1.0
 
@@ -564,6 +564,45 @@ defmodule Macaw.Layers.Color do
 
     hcl(h, c, l, opacity)
   end
+
+  @typedoc "A space `interpolate/4` blends in (spec/04 §1.2)."
+  @type space :: :rgb | :hsl | :hsl_long | :lab | :hcl | :hcl_long | :oklab | :oklch
+
+  @typedoc "An option of `interpolate/4`: `gamma:`, a positive number, for `:rgb` only."
+  @type interpolate_option :: {:gamma, number()}
+
+  @doc """
+  A function of `t` blending two literal colors in `space` (spec/04 §1.2), answered as
+  `{:ok, fun}`: `fun.(0)` is `a` and `fun.(1)` is `b`, exactly, and between them each
+  result is built by the space's constructor, so within its gamut mapping. Opacity is
+  interpolated linearly in every space; `t` is not clamped.
+
+  - `:rgb`: each channel linear, as `interpolate_rgb/3`; with `gamma: y`, d3's
+    `interpolateRgb.gamma(y)`, the channels blended as `(a^y + t (b^y − a^y))^(1/y)`.
+  - `:hsl` and `:hsl_long`: visualize's HSL, the hue the shorter or the longer arc.
+  - `:lab`: CIE Lab, as d3's `interpolateLab`.
+  - `:hcl` and `:hcl_long`: d3's `interpolateHcl`, a gray's missing hue (and black's and
+    white's missing chroma) taking the other color's; the hue the shorter or longer arc.
+  - `:oklab` and `:oklch`: CSS Color 4's, a gray's powerless hue taking the other's, the
+    hue the shorter arc, gamut-mapped as `oklab/4` is.
+
+      iex> alias Macaw.Layers.Color
+      iex> {:ok, fun} = Color.interpolate(Color.parse("steelblue"), Color.parse("red"), :lab)
+      iex> Color.to_rgb(fun.(0.2))
+      {134, 120, 146}
+
+  An argument it can't use is a fault, every one by path: an endpoint that is no literal
+  color `{:type, :color}` at `[:a]` or `[:b]`, a space it doesn't know `{:enum, spaces}` at
+  `[:space]`, options that are no keyword list `{:type, :keyword}` at `[:opts]`, a
+  `gamma:` that is no positive number `{:type, :positive}` at `[:gamma]`, and an option
+  the space doesn't take `:unknown_key` at its key.
+
+      iex> Macaw.Layers.Color.interpolate("red", Macaw.Layers.Color.rgb(0, 0, 255), :lab)
+      {:error, [{[:a], {:type, :color}}]}
+  """
+  @spec interpolate(t(), t(), space(), [interpolate_option()]) ::
+          {:ok, (number() -> t())} | {:error, [Macaw.Layers.Fault.t(), ...]}
+  def interpolate(a, b, space, opts \\ []), do: Interpolate.interpolate(a, b, space, opts)
 
   # -- oklab and oklch ---------------------------------------------------------------------
 

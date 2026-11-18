@@ -37,8 +37,8 @@ defmodule Macaw.Layers.MixProject do
 
   def application, do: [extra_applications: [:logger]]
 
-  # `test/support` holds the test fragment types (spec/02, spec/03) and the CSS color
-  # evaluator (spec/04), compiled in test only.
+  # `test/support` holds the test fragment types (spec/02, spec/03), the CSS color evaluator
+  # and macaw_frame's color interpolators (spec/04), compiled in test only.
   defp elixirc_paths(:test), do: ["lib", "test/support"]
   defp elixirc_paths(_), do: ["lib"]
 
