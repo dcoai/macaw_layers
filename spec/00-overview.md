@@ -37,6 +37,12 @@ over generated malformed JSON, map forms, options and terms, Form.read/3, Bundle
 
 None at runtime beyond Elixir (a release with its built-in `JSON`, the floor `mix.exs` names) and OTP. There is no Phoenix and no other Macaw library, so an adopter using no other Macaw library (visualize, standalone) can depend on it alone. In dev and test only: `stream_data` for properties and `surfex`, which keeps spec, tests and code aligned.
 
+**The family's CI scripts are vendored, and a drifted copy fails** (#38, as macaw_data#165). `ci/advisories.exs`, `ci/raises.exs`, `ci/release_guard.exs`, `ci/rules.exs`, `ci/spec_links.exs` and `ci/stress.exs` are copied byte for byte from claude-tools' `macaw_ci/`, the family's reference, because CI can't reach it. A copy drifts two ways, and each is caught where it can be seen. `ci/vendored_manifest.exs` holds each copy's SHA-256 as vendored, and CI's `vendored` job (`ci/vendored.exs`) fails on a listed copy that is missing or differs from its hash, an edit made here that belongs upstream, and on a manifest that lists none. A reference that moved on is seen only where the reference is, so `mix hex.publish` first runs `ci/vendored.exs --reference` (the reference at `$MACAW_CI_REFERENCE`, else `~/Projects/claude-tools/macaw_ci`), before the release guard: a family script not vendored, a vendored one the family dropped and a copy unlike the reference's each fail, and so does a reference that isn't there, never a skipped check. `ci/vendored.exs --vendor` copies the reference in and rewrites the manifest, so the manifest is never edited by hand. `ci/vendored.exs` is macaw_data's script, copied here, not a family copy.
+
+```test:layers-dependencies-vendored
+this library's copies are the ones its manifest names and the manifest lists every family script; --vendor writes copies and a manifest both checks pass; an edited copy, a missing one and an empty manifest fail in CI; at a release a reference that moved on, gained a script or dropped one fails, and an absent reference fails
+```
+
 ## 5. Order of work {#layers-order}
 
 Built in the family's order of work ([macaw_compose 00 §5](https://github.com/dcoai/macaw/blob/main/spec/00-overview.md#overview-order)), which puts first what adopters consume:

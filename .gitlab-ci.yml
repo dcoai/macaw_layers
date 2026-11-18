@@ -95,6 +95,15 @@ raises:
   script:
     - elixir ci/raises.exs
 
+# The family's vendored CI scripts are the copies they were vendored as (ci/vendored.exs
+# against ci/vendored_manifest.exs, #38, spec/00 §4): a copy edited here, or missing,
+# fails. CI can't reach the family's reference; `mix hex.publish` checks against it.
+vendored:
+  image: $ELIXIR_IMAGE
+  stage: check
+  script:
+    - elixir ci/vendored.exs
+
 # No bare function_exported?/3 in lib/ (ci/callbacks.exs, spec/01 §9): it skips an
 # optional callback of a module not loaded yet.
 callbacks:
