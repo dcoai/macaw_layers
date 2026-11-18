@@ -6,7 +6,8 @@
 - **the document kernel** ([01](01-kernel.md)): names, closed vocabularies, faults and their formatter, version lines and migration, the gates, the map and JSON forms with the `$` tag table, and the digest;
 - **fragments and stacking** ([02](02-fragments.md)): fragments, composites, use sites, `stack/1` and `compose/2`, masks and `explain/1`;
 - **stores and references** ([03](03-stores.md)): the store behavior, typed references, and bundles;
-- **themes** ([04](04-themes.md)): the theme document, roles, and stylesheet compilation.
+- **themes** ([04](04-themes.md)): the theme document, roles, and stylesheet compilation;
+- **text measurement** ([05](05-text.md)): the seam every layer measures a text's width and wraps it through, a measurer passed in, the estimate by default.
 
 It knows nothing of pages, components, state or data. Those belong to `macaw_compose` and `macaw_data`, which depend on it.
 
