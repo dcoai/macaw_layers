@@ -157,6 +157,10 @@ defmodule Macaw.Layers.Tags do
     end
   end
 
+  # A struct is a leaf: no document holds one, so it holds no tag a reader reads, and it
+  # is the reader's to refuse (#37).
+  defp walk(%_{} = struct, _path, _table), do: {struct, []}
+
   defp walk(map, path, table) when is_map(map) and map_size(map) == 1 do
     [{key, value}] = Map.to_list(map)
 

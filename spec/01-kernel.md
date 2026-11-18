@@ -280,7 +280,7 @@ a word outside the type's tables reads as its atom with vocabulary: naming it an
   - `read/2`, which holds a parsed document to the table: a renamed tag is read under its new name, and an unknown or retired tag is refused at the path of its object, `{:unknown_tag, tag}` or `{:retired_tag, tag, why}`, never read as data;
   - **escaping:** a data key that starts with `$` is written with one more `$` and read back with one fewer, so data may hold any key, and `$$` never names a tag. The stamp `"$version"` at a document's root is not data and is not escaped.
 - A live tag the type writes is read by its `decode_value/2`; one it doesn't read is `{path, {:unknown_tag, tag}}`.
-- **A form holds no functions, and no document holds credentials or source configuration.** A function, a PID, a reference, a port, a tuple, a struct the type doesn't write or an improper list has no form, and is refused at its path as `{:type, :term}` when written (`to_map/2`, `to_json/2`), as an improper list in a map form is when read (`from_map/3`); whether a value may hold one is the type's `validate/1` to say. Credentials and source configuration are the host's; a document names sources and state by name only ([macaw_compose 01](https://github.com/dcoai/macaw/blob/main/spec/01-vocabulary.md#vocab-data)).
+- **A form holds no functions, and no document holds credentials or source configuration.** A function, a PID, a reference, a port, a tuple, a struct the type doesn't write or an improper list has no form, and is refused at its path as `{:type, :term}` when written (`to_map/2`, `to_json/2`), and so is each in a map form when read (`from_map/3`, and `read/3` of a map form), never a raise (#37): a map form is the decoded document's shape, so the tag walk and the `depth` and `items` gate take a struct or an improper list there as a leaf, and the reader refuses it; whether a value may hold one is the type's `validate/1` to say. Credentials and source configuration are the host's; a document names sources and state by name only ([macaw_compose 01](https://github.com/dcoai/macaw/blob/main/spec/01-vocabulary.md#vocab-data)).
 
 ```test:forms-round-trip
 over generated valid values (type keys, string names, atoms of the type, UTC times, nesting, $-keys), from_map(to_map(v)) is {:ok, v} and read(to_json(v)) reads it back, the stamp dropped; to_map(from_map(m)) is {:ok, m} for the map forms written
@@ -312,6 +312,10 @@ from_map/3, and read/3 of a map form, refuse a key that is not a string, an atom
 
 ```test:forms-no-functions
 a function, a PID, a reference, a tuple and a struct the type doesn't write are each {:type, :term} at their path, all reported
+```
+
+```test:forms-map-form-terms
+in a map form, a struct, a tuple, a function, a PID, a reference, a port and an improper list are each {:type, :term} at their path, all reported, from from_map/3 and read/3 alike, and the tag walk leaves a struct as it is; over generated map forms holding such terms, from_map/3 and read/3 answer faults, never a raise
 ```
 
 ```test:forms-own-values

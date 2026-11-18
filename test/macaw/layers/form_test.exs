@@ -332,6 +332,43 @@ defmodule Macaw.Layers.FormTest do
     assert Form.from_map("x", Card) == {:error, [{[], {:type, :map}}]}
   end
 
+  @tag verifies: "forms-map-form-terms"
+  test "a map form holding a value with no document form is refused at its path, all of them" do
+    form = %{
+      "title" => ~U[2026-01-01 00:00:00Z],
+      "blocks" => [
+        %{"n" => {:a, 1}},
+        fn -> :x end,
+        self(),
+        make_ref(),
+        hd(Port.list()),
+        [1 | 2],
+        URI.parse("https://x"),
+        %{"$atom" => "chart"}
+      ],
+      "kind" => %{"$ratio" => [~D[2026-01-01], 2]}
+    }
+
+    faults = [
+      {[:blocks, 0, "n"], {:type, :term}},
+      {[:blocks, 1], {:type, :term}},
+      {[:blocks, 2], {:type, :term}},
+      {[:blocks, 3], {:type, :term}},
+      {[:blocks, 4], {:type, :term}},
+      {[:blocks, 5], {:type, :term}},
+      {[:blocks, 6], {:type, :term}},
+      {[:kind, "$ratio", 0], {:type, :term}},
+      {[:title], {:type, :term}}
+    ]
+
+    assert Form.from_map(form, Card) == {:error, faults}
+    assert Form.read(form, Card) == {:error, faults}
+
+    # The tag walk leaves a struct as it is, for the reader to refuse.
+    assert Tags.read(%{"t" => [~U[2026-01-01 00:00:00Z]]}, Card.Tags) ==
+             {:ok, %{"t" => [~U[2026-01-01 00:00:00Z]]}}
+  end
+
   @tag verifies: "forms-own-values"
   test "encode_term writes one term's map form for a payload of the type's own, or its faults by path" do
     assert Form.encode_term([:chart, @at, %{size: {:ratio, 16, 9}}], Card) ==

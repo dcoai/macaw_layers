@@ -112,32 +112,40 @@ defmodule Macaw.Layers.Limits do
   @doc """
   Every `depth` and `items` fault of a decoded term, ordered by path.
 
-  The term itself is depth 1. A struct is a leaf. Past the depth limit a branch is reported
-  once, at the first map or list beyond it, and not walked further. A map or list over the
-  items limit is reported at its own path, with the number of entries it holds.
+  The term itself is depth 1. A struct is a leaf, and so is an improper list: neither has
+  a form, which its reader refuses at its path (`{:type, :term}`, #37). Past the depth
+  limit a branch is reported once, at the first map or list beyond it, and not walked
+  further. A map or list over the items limit is reported at its own path, with the
+  number of entries it holds.
   """
   @spec structure(term(), t()) :: [Fault.t()]
   def structure(term, limits), do: term |> walk([], 1, limits) |> Fault.sort()
 
   defp walk(%_{}, _path, _depth, _limits), do: []
 
-  defp walk(term, path, depth, %{depth: max})
+  defp walk([_ | _] = list, path, depth, limits) do
+    if List.improper?(list), do: [], else: branch(list, path, depth, limits)
+  end
+
+  defp walk(term, path, depth, limits), do: branch(term, path, depth, limits)
+
+  defp branch(term, path, depth, %{depth: max})
        when (is_map(term) or is_list(term)) and depth > max,
        do: [{path, {:limit, :depth, max, depth}}]
 
-  defp walk(term, path, depth, limits) when is_map(term) do
+  defp branch(term, path, depth, limits) when is_map(term) do
     items(map_size(term), path, limits) ++
       Enum.flat_map(term, fn {k, v} -> walk(v, path ++ [k], depth + 1, limits) end)
   end
 
-  defp walk(term, path, depth, limits) when is_list(term) do
+  defp branch(term, path, depth, limits) when is_list(term) do
     items(length(term), path, limits) ++
       (term
        |> Enum.with_index()
        |> Enum.flat_map(fn {v, i} -> walk(v, path ++ [i], depth + 1, limits) end))
   end
 
-  defp walk(_leaf, _path, _depth, _limits), do: []
+  defp branch(_leaf, _path, _depth, _limits), do: []
 
   defp items(n, path, %{items: max}) when n > max, do: [{path, {:limit, :items, max, n}}]
   defp items(_n, _path, _limits), do: []

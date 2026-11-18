@@ -59,6 +59,59 @@ defmodule Macaw.Layers.ErrorsValuesTest do
     end)
   end
 
+  # A map form holding terms no document holds, as a caller can hand one over: structs,
+  # tuples, functions, PIDs, references, ports and improper lists among JSON's values (#37).
+  defp foreign_term do
+    one_of([
+      constant(~U[2026-01-01 00:00:00Z]),
+      constant(~D[2026-01-01]),
+      constant(URI.parse("https://a.example/")),
+      constant(MapSet.new([1])),
+      constant(elem(Macaw.Layers.Url.new("https://a.example/"), 1)),
+      map(list_of(integer(), max_length: 3), &List.to_tuple/1),
+      constant(&Function.identity/1),
+      constant(self()),
+      constant(make_ref()),
+      constant(hd(Port.list())),
+      constant([1 | 2]),
+      constant(["a", "b" | "c"])
+    ])
+  end
+
+  defp foreign_form do
+    leaf =
+      one_of([
+        constant(nil),
+        boolean(),
+        integer(),
+        string(:printable, max_length: 6),
+        foreign_term()
+      ])
+
+    key =
+      one_of([
+        string(:alphanumeric, max_length: 6),
+        member_of(~w($version $atom $rgb $color $url $time $ramp $$x name series colors styles))
+      ])
+
+    child =
+      tree(leaf, fn child ->
+        one_of([list_of(child, max_length: 4), map_of(key, child, max_length: 4)])
+      end)
+
+    map_of(key, child, max_length: 4)
+  end
+
+  defp foreign?(term) when is_list(term) do
+    List.improper?(term) or Enum.any?(term, &foreign?/1)
+  end
+
+  defp foreign?(term) when is_map(term) and not is_struct(term),
+    do: Enum.any?(term, fn {_k, v} -> foreign?(v) end)
+
+  defp foreign?(term),
+    do: not (is_nil(term) or is_boolean(term) or is_number(term) or is_binary(term))
+
   defp input do
     one_of([
       map(json_term(), &JSON.encode!/1),
@@ -126,6 +179,22 @@ defmodule Macaw.Layers.ErrorsValuesTest do
   property "Form.from_map/3 answers a value over map forms with atom keys and bytes that are not UTF-8" do
     check all(given <- map_form_term(), opts <- list_of(option_pair(), max_length: 2)) do
       assert value?(Form.from_map(given, ThemeDocument, opts))
+    end
+  end
+
+  @tag verifies: "forms-map-form-terms"
+  property "Form.from_map/3 and read/3 refuse a map form holding a term no document holds" do
+    check all(given <- foreign_form()) do
+      results = [
+        Form.from_map(given, ThemeDocument),
+        Form.from_map(given, Macaw.Layers.Test.Design),
+        Form.read(given, ThemeDocument)
+      ]
+
+      for result <- results do
+        assert value?(result)
+        if foreign?(given), do: assert(match?({:error, _faults}, result))
+      end
     end
   end
 

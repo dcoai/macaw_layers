@@ -138,7 +138,9 @@ defmodule Macaw.Layers.Form do
   The value a map form holds: its tags held to the type's table, its keys read against the
   type's keys, its `$atom`s against the type's atoms, each with the `vocabulary:` given
   (see `read/3`); `{:ok, value}` or every fault. A key that is not a string, an atom
-  included, is `{:type, :string_key}` at its path.
+  included, is `{:type, :string_key}` at its path, and a value no document holds (a
+  struct, a tuple, a function, a PID, a reference, a port or an improper list)
+  `{:type, :term}` at its own.
   """
   @spec from_map(map(), module(), [option()]) :: {:ok, map()} | {:error, [Fault.t(), ...]}
   def from_map(map, type, opts \\ [])
@@ -475,6 +477,11 @@ defmodule Macaw.Layers.Form do
 
   # -- decode ---------------------------------------------------------------------------
 
+  # A struct, a tuple, a function, a PID, a reference, a port or a bitstring that is no
+  # binary has no form, so a map form holding one is refused at its path, never walked
+  # (#37). A map form is the decoded document's shape, which holds none of them.
+  defp decode(%_{} = struct, path, _type, _names, _root?), do: {struct, [{path, {:type, :term}}]}
+
   # The root's stamp alone is data, not the `$version` tag.
   defp decode(%{@stamp => _} = map, path, type, names, true) when map_size(map) == 1,
     do: data(map, path, type, names, true)
@@ -496,7 +503,11 @@ defmodule Macaw.Layers.Form do
       else: each(list, path, &decode(&1, &2, type, names, false))
   end
 
-  defp decode(leaf, _path, _type, _names, _root?), do: {leaf, []}
+  defp decode(leaf, _path, _type, _names, _root?)
+       when is_atom(leaf) or is_number(leaf) or is_binary(leaf),
+       do: {leaf, []}
+
+  defp decode(other, path, _type, _names, _root?), do: {other, [{path, {:type, :term}}]}
 
   defp tagged("$atom", spelling, path, type) do
     case Vocabulary.fetch(type.atoms, spelling) do

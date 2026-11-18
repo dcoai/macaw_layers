@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `Form.from_map/3`, and `read/3` and `gates/3` of a map form, answer a value no document holds inside the map form (a struct such as a `DateTime`, a tuple, a function, a PID, a reference, a port, an improper list) as `{:type, :term}` at its path, where a struct raised `Protocol.UndefinedError` from the tag walk and an improper list `ArgumentError` from the `depth` and `items` gate. `Tags.read/2` and `Limits.structure/2` take a struct and an improper list as a leaf. Readers built on the kernel (macaw_data's `Derived.from_map/2` and `Schema.from_map/1`) inherit it; properties over generated map forms holding such terms hold both to it (#58, #37, spec/01 §6).
 - The family's CI scripts in `ci/` are the copies they were vendored as, and at a release the family's current ones (#57, #38, spec/00 §4): `ci/vendored.exs`, macaw_data's guard, checks each copy against its SHA-256 in `ci/vendored_manifest.exs` in CI's new `vendored` job, and `mix hex.publish` first runs it against the family's reference, so an edited, missing or stale copy stops the release, naming the file. Development only.
 - The spec names the libraries it builds on, never their versions (#55, #41, as dco-tek/macaw/macaw#297): where a version marked a change it cites the issue, and a test keeps a version out of spec/.
 - surfex 0.12.0 checks the spec, tests and code (#54, #40): a drop-in for 0.11.0 with the same verdicts, where a behavior's callbacks are items of their own. Development only.
