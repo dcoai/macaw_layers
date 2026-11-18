@@ -9,6 +9,6 @@
 | [02 — Fragments and stacking](02-fragments.md) | fragments, composites, use sites, stacking, masks, `explain` | order-of-work step 7 (#94) |
 | [03 — Stores and references](03-stores.md) | the store behavior, references, bundles, ids on object storage | order-of-work step 7 (#94) |
 | [04 — Themes](04-themes.md) | rules and delivery | order-of-work step 7 (#94) |
-| [05 — Text measurement](05-text.md) | the text-measurement seam: the measurer behavior, the estimate, measuring with a measurer passed in | implemented (#42, #59) |
+| [05 — Text measurement](05-text.md) | the text-measurement seam: the measurer behavior, the estimate, measuring with a measurer passed in, resolved once | implemented (#42, #59, #62) |
 
 Sections keep the anchors they had in the family spec (`documents-*`, `stores-*`, `themes-*`), so links into them stay stable.

@@ -7,6 +7,7 @@
 | `Macaw.Layers.Text.Metrics` | the behavior a measurer implements (§1) |
 | `Macaw.Layers.Text.Estimate` | the estimating measurer, the default (§2) |
 | `Macaw.Layers.Text` | measuring through a measurer passed in, and the font a theme names (§3) |
+| `Macaw.Layers.Text.Measurer` | a resolved measurer: a measurer and a font judged once (§4) |
 
 ## 1. The seam {#text-seam}
 
@@ -52,4 +53,29 @@ a measurer passed as metrics: is the one width/4 and wrap/5 ask, with the argume
 
 ```test:text-measure-values
 over generated arguments, options and themes, width/4, wrap/5, font/2 and the estimate's width/3 and lines/4 answer a value or faults worded by format/1, never a raise; an argument of the wrong type is a type fault at its name, every one at once
+```
+
+## 4. A resolved measurer {#text-resolve}
+
+**Options are judged once per measurer, not once per text** (#62, as macaw_frame#107). `width/4` and `wrap/5` judge their options on every call: the options are a keyword list, `metrics:` a loaded module exporting both callbacks. That costs about three times the estimate's own width, so a caller measuring every label of a render through them pays it per label, and would route around the seam. A **resolved measurer** carries that judgment:
+- **`measurer(opts)`** answers `{:ok, measurer}`, a `Macaw.Layers.Text.Measurer`, or `{:error, faults}`. Its options are `font:`, required, the CSS font-family string its texts are set in (a theme's, §3), and `metrics:`, the measurer of §1, the estimate without it. A missing font is `:required` at `[:font]`, a font that is no string `{:type, :string}` there, and every option fault is §3's, every one at once.
+- **Every fault of the options comes at resolve time.** A measurer resolved answers each text it is given with a width or its lines; a later call can be at fault only in its own arguments (`{:type, type}` at `[:text]`, `[:size]`, `[:max_width]`) or in the measurer's answer (`{:bad_answer, kind}` at `[:metrics]`, §3). `lines/4` given a first argument that is no resolved measurer is `{:type, :measurer}` at `[:measurer]`.
+- **`width(measurer, text, size)`** answers `{:ok, width}` and **`lines(measurer, text, size, max_width)`** `{:ok, lines}`, in the measurer's font. A resolved width costs the measurer's own `width/3` and a constant; resolved lines cost the measurer's own `lines/4` and a check of each line it answers.
+- **The conveniences are defined through it.** `width(text, font, size, opts \\ [])` and `wrap(text, font, size, max_width, opts \\ [])` resolve a measurer from their options and their font, then measure on it, so every path gives the same answer, float for float, and the same faults.
+- A `Macaw.Layers.Text.Measurer` is built only by `measurer/1`; a struct written by hand is not judged.
+
+```test:text-resolve-paths
+over generated texts, fonts, sizes and widths, with the estimate and with a measurer passed in, width/4, width/3 with a font, width/3 on a resolved measurer and the measurer's own width/3 give equal widths, and wrap/5, lines/4 on a resolved measurer and the measurer's own lines/4 equal lines
+```
+
+```test:text-resolve-faults
+measurer/1 answers every fault of its options at once: a missing font, a font that is no string, options that are no keyword list, an unknown option and a metrics: that is no measurer; the options' faults are those width/4 gives for the same options; and a resolved measurer given well-typed arguments answers a value, never an option fault
+```
+
+```test:text-resolve-cost
+counted in reductions, a width on a resolved measurer costs the estimate's own width/3 and a small constant, whatever the text's length, and resolved lines the estimate's own lines/4 and a constant per line, under pinned bounds
+```
+
+```test:text-resolve-values
+over generated arguments and options, measurer/1, width/3 on a resolved measurer or a text, and lines/4 on a resolved measurer or any term answer a value or faults worded by format/1, never a raise
 ```
