@@ -40,7 +40,7 @@ defmodule Macaw.Layers.Theme.Sheet do
       iex> css |> String.split("\\n") |> Enum.take(2)
       [".mw-theme-default {", "  --mw-series-1: #3b6fa8;"]
   """
-  @spec rule(Theme.t()) :: {:ok, String.t()} | {:error, [Macaw.Layers.Fault.t(), ...]}
+  @spec rule(Theme.t()) :: {:ok, String.t()} | {:error, [Macaw.Base.Fault.t(), ...]}
   def rule(%Theme{} = theme) do
     with {:ok, class} <- class(theme.name),
          do: {:ok, block(class, declarations(theme), "") <> forced(class)}
@@ -66,7 +66,7 @@ defmodule Macaw.Layers.Theme.Sheet do
   the auto rule: `{:ok, css}`, or every theme's fault at its index, `[i, :name]`.
   """
   @spec stylesheet([Theme.t()], keyword()) ::
-          {:ok, String.t()} | {:error, [Macaw.Layers.Fault.t(), ...]}
+          {:ok, String.t()} | {:error, [Macaw.Base.Fault.t(), ...]}
   def stylesheet(themes, opts \\ []) when is_list(themes) do
     {rules, faults} =
       themes

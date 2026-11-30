@@ -6,7 +6,8 @@ defmodule Macaw.Layers.Theme.Words do
   # adds its own words (`Extension.words/0`). Words are
   # not names: a theme's names are strings, and read as the strings they are.
 
-  alias Macaw.Layers.{Theme, Vocabulary}
+  alias Macaw.Base.Vocabulary
+  alias Macaw.Layers.Theme
   alias Macaw.Layers.Theme.Palette
 
   @fields [:name, :series, :axis, :grid, :text, :background, :surface, :ramps, :colors, :styles] ++

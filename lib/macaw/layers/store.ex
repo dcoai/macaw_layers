@@ -15,7 +15,8 @@ defmodule Macaw.Layers.Store do
   or `{:error, …}` as every Macaw contract does.
   """
 
-  alias Macaw.Layers.{Bundle, Callback, Fault, Fragment, Vocabulary}
+  alias Macaw.Base.{Callback, Fault, Vocabulary}
+  alias Macaw.Layers.{Bundle, Fragment}
 
   @typedoc "A store's module and its context, or a bare module, whose context is `nil`."
   @type assign :: module() | {module(), term()}
@@ -119,7 +120,9 @@ defmodule Macaw.Layers.Store do
       {:error, faults} ->
         raise ArgumentError,
               "the store's types: " <>
-                Enum.map_join(faults, "; ", &Fault.format(&1, root: "types"))
+                Enum.map_join(faults, "; ", fn fault ->
+                  Fault.format(fault, root: "types", words: &Macaw.Layers.Words.words/1)
+                end)
     end
   end
 

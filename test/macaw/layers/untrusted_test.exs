@@ -6,7 +6,7 @@ defmodule Macaw.Layers.UntrustedTest do
   """
   use ExUnit.Case, async: true
 
-  alias Macaw.Layers.{Fault, Theme, Untrusted}
+  alias Macaw.Layers.{Theme, Untrusted}
   alias Macaw.Layers.Theme.{Document, Sheet}
 
   doctest Untrusted
@@ -69,10 +69,10 @@ defmodule Macaw.Layers.UntrustedTest do
     assert Document.from_json(json) ==
              {:error, [{[:theme, :font_family], {:unsafe, :font_family}}]}
 
-    assert Fault.format({[:theme, :font_family], {:unsafe, :font_family}}) =~
+    assert Theme.format({[:theme, :font_family], {:unsafe, :font_family}}) =~
              "theme.font_family: a font family may not hold <"
 
-    assert Fault.format({[:styles, "s", :class], {:unsafe, :class}}) ==
+    assert Theme.format({[:styles, "s", :class], {:unsafe, :class}}) ==
              "styles.s.class: must be CSS class names separated by spaces"
   end
 

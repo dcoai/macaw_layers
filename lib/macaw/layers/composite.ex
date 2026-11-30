@@ -15,7 +15,8 @@ defmodule Macaw.Layers.Composite do
   inlining of ids made the type's.
   """
 
-  alias Macaw.Layers.{Callback, Fragment, Use}
+  alias Macaw.Base.Callback
+  alias Macaw.Layers.{Fragment, Use}
 
   @typedoc """
   What `flatten/3` reports: every reference that showed through, `{id, at}`, `at` the use

@@ -68,7 +68,7 @@ defmodule Macaw.Layers.Color.Vision do
       iex> row
       [0.367322, 0.860646, -0.227968]
   """
-  @spec matrix(deficiency()) :: {:ok, [[float()]]} | {:error, [Macaw.Layers.Fault.t(), ...]}
+  @spec matrix(deficiency()) :: {:ok, [[float()]]} | {:error, [Macaw.Base.Fault.t(), ...]}
   def matrix(deficiency) do
     case Map.fetch(@matrices, deficiency) do
       {:ok, matrix} -> {:ok, matrix}
@@ -81,7 +81,7 @@ defmodule Macaw.Layers.Color.Vision do
   `{:ok, color}`, or a deficiency the model doesn't simulate as a fault.
   """
   @spec simulate(Color.t(), deficiency() | :none) ::
-          {:ok, Color.t()} | {:error, [Macaw.Layers.Fault.t(), ...]}
+          {:ok, Color.t()} | {:error, [Macaw.Base.Fault.t(), ...]}
   def simulate(%Color{} = color, :none), do: {:ok, color}
 
   def simulate(%Color{} = color, deficiency) when deficiency in @deficiencies,
@@ -116,7 +116,7 @@ defmodule Macaw.Layers.Color.Vision do
       {:ok, ~s|<rect fill="#6d5f00" mask="url(#bad)"/>|}
   """
   @spec recolor(String.t(), deficiency() | :none) ::
-          {:ok, String.t()} | {:error, [Macaw.Layers.Fault.t(), ...]}
+          {:ok, String.t()} | {:error, [Macaw.Base.Fault.t(), ...]}
   def recolor(text, :none) when is_binary(text), do: {:ok, text}
 
   def recolor(text, deficiency) when is_binary(text) and deficiency in @deficiencies do

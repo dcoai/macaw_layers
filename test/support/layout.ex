@@ -10,9 +10,10 @@ defmodule Macaw.Layers.Test.Layout do
   # `cols` to `columns`, so a bundle's fragment migrates as a document of its type does.
   @behaviour Macaw.Layers.Fragment
   @behaviour Macaw.Layers.Form
-  @behaviour Macaw.Layers.Version
+  @behaviour Macaw.Base.Version
 
-  alias Macaw.Layers.{Fragment, Vocabulary}
+  alias Macaw.Base.Vocabulary
+  alias Macaw.Layers.Fragment
 
   @impl Macaw.Layers.Fragment
   def root, do: :layout
@@ -34,10 +35,10 @@ defmodule Macaw.Layers.Test.Layout do
   def place(:panel, %{panel: body}, key), do: {:ok, %{panels: %{key => body}}}
   def place(_kind, contribution, _key), do: {:ok, contribution}
 
-  @impl Macaw.Layers.Version
+  @impl Macaw.Base.Version
   def current, do: 2
 
-  @impl Macaw.Layers.Version
+  @impl Macaw.Base.Version
   def step(%{"panel" => %{"cols" => cols} = panel} = form, 1),
     do: {:ok, %{form | "panel" => panel |> Map.delete("cols") |> Map.put("columns", cols)}}
 

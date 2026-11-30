@@ -145,7 +145,9 @@ defmodule Macaw.Layers.Theme.TypedTest do
       assert intensity(:red, 0.5) == {:error, [{[:color], :style_atom}]}
       assert blend([color(:red), :bad]) == {:error, [{[1], :style_atom}]}
       assert contrast(:text) == {:error, [{[:color], :style_atom}]}
-      assert Macaw.Layers.Fault.format({[:color], :style_atom}) =~ "write color(name)"
+
+      assert Macaw.Base.Fault.format({[:color], :style_atom}, words: &Macaw.Layers.Words.words/1) =~
+               "write color(name)"
     end
 
     @tag verifies: "color-typed-transforms"
@@ -175,7 +177,11 @@ defmodule Macaw.Layers.Theme.TypedTest do
             {:type, :step},
             {:type, :color_value}
           ],
-          do: refute(Macaw.Layers.Fault.format({[:t], reason}) =~ "{:type")
+          do:
+            refute(
+              Macaw.Base.Fault.format({[:t], reason}, words: &Macaw.Layers.Words.words/1) =~
+                "{:type"
+            )
     end
 
     @tag verifies: "color-typed-transforms"

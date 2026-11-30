@@ -4,7 +4,8 @@ defmodule Macaw.Layers.ColorInterpolateTest do
   use ExUnit.Case, async: true
   use ExUnitProperties
 
-  alias Macaw.Layers.{Color, Fault}
+  alias Macaw.Base.Fault
+  alias Macaw.Layers.Color
   alias Macaw.Layers.Test.{CssColor, FrameInterpolate}
 
   @spaces [:rgb, :hsl, :hsl_long, :lab, :hcl, :hcl_long, :oklab, :oklch]

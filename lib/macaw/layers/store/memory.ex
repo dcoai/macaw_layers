@@ -24,7 +24,7 @@ defmodule Macaw.Layers.Store.Memory do
   `name:` as `Agent` takes it. Types that `Macaw.Layers.Store.check_types/1` refuses, or
   none given, start nothing: `{:error, faults}`, each under `[:types]`.
   """
-  @spec start_link(keyword()) :: Agent.on_start() | {:error, [Macaw.Layers.Fault.t(), ...]}
+  @spec start_link(keyword()) :: Agent.on_start() | {:error, [Macaw.Base.Fault.t(), ...]}
   def start_link(opts) do
     with {:ok, types} <- types_option(opts) do
       state = %{types: types, check: Keyword.get(opts, :check), entries: %{}, issued: %{}}

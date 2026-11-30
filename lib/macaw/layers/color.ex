@@ -601,7 +601,7 @@ defmodule Macaw.Layers.Color do
       {:error, [{[:a], {:type, :color}}]}
   """
   @spec interpolate(t(), t(), space(), [interpolate_option()]) ::
-          {:ok, (number() -> t())} | {:error, [Macaw.Layers.Fault.t(), ...]}
+          {:ok, (number() -> t())} | {:error, [Macaw.Base.Fault.t(), ...]}
   def interpolate(a, b, space, opts \\ []), do: Interpolate.interpolate(a, b, space, opts)
 
   # -- oklab and oklch ---------------------------------------------------------------------
@@ -679,7 +679,7 @@ defmodule Macaw.Layers.Color do
   What a builder answers: `{:ok, value}`, or every fault of its arguments, each at the
   argument's path (`[:name]`, `[:color]`, `[:t]`, `[:n]`, a blend's `[i]`).
   """
-  @type built :: {:ok, value()} | {:error, [Macaw.Layers.Fault.t(), ...]}
+  @type built :: {:ok, value()} | {:error, [Macaw.Base.Fault.t(), ...]}
 
   @doc """
   The color `name` of the theme's color table (spec/04 §1.3, §2.2): `{:ok, value}`, or
@@ -879,7 +879,7 @@ defmodule Macaw.Layers.Color do
 
   """
   @spec resolve(value() | atom() | built(), Macaw.Layers.Theme.t(), Macaw.Layers.Theme.mode()) ::
-          {:ok, t() | String.t()} | {:error, [Macaw.Layers.Fault.t(), ...]}
+          {:ok, t() | String.t()} | {:error, [Macaw.Base.Fault.t(), ...]}
   def resolve({:error, faults} = answer, _theme, _mode) when is_list(faults) and faults != [] do
     if faults?(faults), do: answer, else: {:error, [{[], {:type, :color_value}}]}
   end

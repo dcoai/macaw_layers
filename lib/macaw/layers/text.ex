@@ -41,7 +41,8 @@ defmodule Macaw.Layers.Text do
   `[:metrics]`.
   """
 
-  alias Macaw.Layers.{Callback, Fault, Theme}
+  alias Macaw.Base.{Callback, Fault}
+  alias Macaw.Layers.Theme
   alias Macaw.Layers.Text.{Estimate, Measurer}
 
   @size_slots ["font_size", "label_size", "title_size"]
@@ -196,14 +197,15 @@ defmodule Macaw.Layers.Text do
   end
 
   @doc """
-  A fault of this module as `path: words`, the kernel's reasons worded as everywhere
-  (`Macaw.Layers.Fault.format/2`).
+  A fault of this module as `path: words`: its own reasons, then layers'
+  (`Macaw.Layers.Words`), then the general ones as everywhere (`Macaw.Base.Fault.format/2`).
 
       iex> Macaw.Layers.Text.format({[:metrics], {:type, :metrics}})
       "metrics: must be a text measurer: a module implementing Macaw.Layers.Text.Metrics"
   """
   @spec format(Fault.t()) :: String.t()
-  def format(fault), do: Fault.format(fault, root: "text", words: &words/1)
+  def format(fault),
+    do: Fault.format(fault, root: "text", words: [&words/1, &Macaw.Layers.Words.words/1])
 
   defp words({:type, :metrics}),
     do: "must be a text measurer: a module implementing Macaw.Layers.Text.Metrics"
@@ -215,7 +217,7 @@ defmodule Macaw.Layers.Text do
 
   defp words({:bad_answer, :width}), do: "the measurer's width/3 answered no number"
   defp words({:bad_answer, :lines}), do: "the measurer's lines/4 answered no list of strings"
-  defp words(reason), do: inspect(reason)
+  defp words(_reason), do: nil
 
   # The measurer resolved when nothing is at fault: every fault at once otherwise.
   defp resolved([], metrics, font), do: {:ok, %Measurer{metrics: metrics, font: font}}

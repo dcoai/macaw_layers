@@ -5,7 +5,8 @@ defmodule Macaw.Layers.ColorValuesTest do
   use ExUnit.Case, async: true
   use ExUnitProperties
 
-  alias Macaw.Layers.{Color, Fault, Theme}
+  alias Macaw.Base.Fault
+  alias Macaw.Layers.{Color, Theme}
   alias Macaw.Layers.Color.Vision
 
   defp operand do

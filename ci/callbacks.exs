@@ -1,11 +1,11 @@
-# Refuses a bare `function_exported?/3` in lib/ outside `Macaw.Layers.Callback`
-# (spec/01 §9, #4): it answers false for a module not loaded yet, which skips an optional
-# callback silently. Ask `Callback.exported?/3` instead.
+# Refuses a bare `function_exported?/3` anywhere in lib/ (spec/01 §9, #4): it answers false
+# for a module not loaded yet, which skips an optional callback silently. Ask macaw_base's
+# `Macaw.Base.Callback.exported?/3` instead, which is where the one allowed use now lives.
 #
 #   elixir ci/callbacks.exs [DIR]
 
 dir = List.first(System.argv(), "lib")
-allowed = Path.join(dir, "macaw/layers/callback.ex")
+allowed = nil
 
 found =
   for file <- Path.wildcard(Path.join(dir, "**/*.ex")),
@@ -21,7 +21,7 @@ case found do
   _ ->
     IO.puts(
       :stderr,
-      "a bare function_exported? skips an optional callback of a module not loaded yet; use Macaw.Layers.Callback.exported?/3:"
+      "a bare function_exported? skips an optional callback of a module not loaded yet; use Macaw.Base.Callback.exported?/3:"
     )
 
     Enum.each(found, &IO.puts(:stderr, "  " <> &1))

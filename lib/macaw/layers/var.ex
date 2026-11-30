@@ -18,7 +18,8 @@ defmodule Macaw.Layers.Var do
       %{fill: "blue"}
   """
 
-  alias Macaw.Layers.{Callback, Fragment, Names}
+  alias Macaw.Base.{Callback, Names}
+  alias Macaw.Layers.Fragment
   alias Macaw.Layers.Fragment.{Cascade, Compose}
 
   @enforce_keys [:name]

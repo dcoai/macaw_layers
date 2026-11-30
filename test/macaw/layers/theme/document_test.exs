@@ -8,7 +8,7 @@ defmodule Macaw.Layers.Theme.DocumentTest do
 
   import Macaw.Layers.Color, only: [sigil_RGB: 2]
 
-  alias Macaw.Layers.{Bundle, Fault, Form, Store, Theme, Var}
+  alias Macaw.Layers.{Bundle, Form, Store, Theme, Var}
   alias Macaw.Layers.Store.Memory
   alias Macaw.Layers.Theme.Document
 
@@ -232,7 +232,7 @@ defmodule Macaw.Layers.Theme.DocumentTest do
       assert {:error, [{path, {:limit, :items, 5, 6}}]} =
                Document.from_json(json, limits: [items: 5])
 
-      assert Fault.format({path, {:limit, :items, 5, 6}}) =~ "theme.series"
+      assert Theme.format({path, {:limit, :items, 5, 6}}) =~ "theme.series"
     end
   end
 

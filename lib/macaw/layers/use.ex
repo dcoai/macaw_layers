@@ -28,7 +28,8 @@ defmodule Macaw.Layers.Use do
       %{frames: %{"main" => %{legend: %{}}}}
   """
 
-  alias Macaw.Layers.{Fragment, Names, Var}
+  alias Macaw.Base.Names
+  alias Macaw.Layers.{Fragment, Var}
 
   @enforce_keys [:id]
   defstruct [:id, ref: nil, mask: [], vars: %{}, local: %{}, key: nil, origin: nil]

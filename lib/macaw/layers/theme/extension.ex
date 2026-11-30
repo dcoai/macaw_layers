@@ -63,7 +63,7 @@ defmodule Macaw.Layers.Theme.Extension do
   @callback style_type() :: module()
   @optional_callbacks words: 0, style_type: 0
 
-  alias Macaw.Layers.Callback
+  alias Macaw.Base.Callback
   alias Macaw.Layers.Theme.Names
 
   @groups [:state, :furniture, :modifier]
@@ -78,7 +78,7 @@ defmodule Macaw.Layers.Theme.Extension do
   # extensions add, `{:added_by, other}` at the later; a style type that is no fragment
   # type, `{:type, :fragment_type}` at `[i, :style_type]`; and two style types,
   # `{:style_types, [a, b]}` at `[:extensions]`.
-  @spec check(term(), [String.t()], [String.t()]) :: :ok | {:error, [Macaw.Layers.Fault.t(), ...]}
+  @spec check(term(), [String.t()], [String.t()]) :: :ok | {:error, [Macaw.Base.Fault.t(), ...]}
   def check(extensions, library_styles, library_colors) when is_list(extensions) do
     indexed = Enum.with_index(extensions)
 
@@ -89,7 +89,7 @@ defmodule Macaw.Layers.Theme.Extension do
             owners(indexed, :styles, library_styles) ++
             owners(indexed, :colors, library_colors) ++ style_types(indexed)
 
-        if faults == [], do: :ok, else: {:error, Macaw.Layers.Fault.sort(faults)}
+        if faults == [], do: :ok, else: {:error, Macaw.Base.Fault.sort(faults)}
 
       faults ->
         {:error, faults}

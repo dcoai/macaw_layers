@@ -2,7 +2,8 @@ defmodule Macaw.Layers.Fragment.KindTest do
   # The fragment-type behavior, kinds and ids (spec/02 §1, §6.1, §6.2), over the test type.
   use ExUnit.Case, async: true
 
-  alias Macaw.Layers.{Callback, Fragment, Use, Var}
+  alias Macaw.Base.Callback
+  alias Macaw.Layers.{Fragment, Use, Var}
   alias Macaw.Layers.Test.Design
 
   describe "the type (spec/02 §1)" do

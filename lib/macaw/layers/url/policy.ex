@@ -27,7 +27,8 @@ defmodule Macaw.Layers.Url.Policy do
   (https to any host) a host now writes out if it wants it.
   """
 
-  alias Macaw.Layers.{Fault, Url}
+  alias Macaw.Base.Fault
+  alias Macaw.Layers.Url
 
   defstruct schemes: [], hosts: [], data: []
 
@@ -105,7 +106,7 @@ defmodule Macaw.Layers.Url.Policy do
       {:error, faults} ->
         raise ArgumentError,
               "the URL policy can't be built:\n" <>
-                Enum.map_join(faults, "\n", &("  " <> Fault.format(&1, root: "policy")))
+                Enum.map_join(faults, "\n", &("  " <> format(&1)))
     end
   end
 
@@ -141,9 +142,12 @@ defmodule Macaw.Layers.Url.Policy do
       {:error, faults} ->
         raise ArgumentError,
               "the URL policy can't be narrowed:\n" <>
-                Enum.map_join(faults, "\n", &("  " <> Fault.format(&1, root: "policy")))
+                Enum.map_join(faults, "\n", &("  " <> format(&1)))
     end
   end
+
+  defp format(fault),
+    do: Fault.format(fault, root: "policy", words: &Macaw.Layers.Words.words/1)
 
   @doc """
   Whether the policy allows the URL: `:ok`, or `{:error, reason}`. A URL is read as

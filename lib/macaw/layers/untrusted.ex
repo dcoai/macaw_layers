@@ -59,8 +59,8 @@ defmodule Macaw.Layers.Untrusted do
       iex> Macaw.Layers.Untrusted.check(:class, "a\\" onload=\\"x", [:styles, "s", :class])
       [{[:styles, "s", :class], {:unsafe, :class}}]
   """
-  @spec check(:font_family | :class | :identifier, term(), Macaw.Layers.Fault.path()) ::
-          [Macaw.Layers.Fault.t()]
+  @spec check(:font_family | :class | :identifier, term(), Macaw.Base.Fault.path()) ::
+          [Macaw.Base.Fault.t()]
   def check(kind, value, path) do
     safe? =
       case kind do

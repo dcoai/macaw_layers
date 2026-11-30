@@ -18,12 +18,6 @@
       "~RGB reads its text while the caller compiles: text it doesn't read is a CompileError"
   },
   %{
-    at: {Macaw.Layers.Document, :encode!, 1},
-    class: :bang,
-    reason:
-      "encode/1's twin, for a term the caller built: raises where encode/1 answers :not_data"
-  },
-  %{
     at: {Macaw.Layers.Limits, :new!, 1},
     class: :bang,
     reason: "new/1's twin, for limits written in a host's code"

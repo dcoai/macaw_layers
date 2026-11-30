@@ -7,13 +7,17 @@ defmodule Macaw.Layers.UrlTest do
   use ExUnit.Case, async: true
   use ExUnitProperties
 
-  alias Macaw.Layers.{Document, Fault, Form, Url, Vocabulary}
+  alias Macaw.Base.{Encoding, Vocabulary}
+  alias Macaw.Layers.{Form, Url}
 
   doctest Url
 
+  # A fault as layers words it (spec/01 §3).
+  defp format(fault), do: Macaw.Base.Fault.format(fault, words: &Macaw.Layers.Words.words/1)
+
   # A document holding URLs anywhere: under `url`, or in a list under `urls`.
   defmodule Page do
-    @behaviour Macaw.Layers.Version
+    @behaviour Macaw.Base.Version
     @behaviour Macaw.Layers.Document
     @behaviour Macaw.Layers.Form
 
@@ -21,9 +25,9 @@ defmodule Macaw.Layers.UrlTest do
       use Macaw.Layers.Tags, live: []
     end
 
-    @impl Macaw.Layers.Version
+    @impl Macaw.Base.Version
     def current, do: 1
-    @impl Macaw.Layers.Version
+    @impl Macaw.Base.Version
     def step(_doc, from), do: raise("Page has no step from #{from}")
     @impl Macaw.Layers.Document
     def validate(_doc), do: :ok
@@ -135,13 +139,13 @@ defmodule Macaw.Layers.UrlTest do
     assert {:error, [fault]} = Form.from_map(%{"url" => %{"$url" => secret}}, Page)
 
     for reason <- [:relative, :malformed, :userinfo, :no_host, :subdomains] do
-      words = Fault.format({[:url], {:url, reason}})
+      words = format({[:url], {:url, reason}})
       refute words =~ "hunter2"
       refute words =~ "{:url"
     end
 
-    refute Fault.format(fault) =~ "hunter2"
-    assert Fault.format({[:url], {:type, :url}}) =~ "a URL"
+    refute format(fault) =~ "hunter2"
+    assert format({[:url], {:type, :url}}) =~ "a URL"
   end
 
   @tag verifies: "forms-terms"
@@ -158,12 +162,12 @@ defmodule Macaw.Layers.UrlTest do
   @tag verifies: "url-term-digest"
   test "a document holding a URL digests by its text and subdomains" do
     a = %{url: url!("https://a.example/")}
-    assert Document.digest(a) == Document.digest(%{url: url!("https://a.example/")})
-    refute Document.digest(a) == Document.digest(%{url: url!("https://b.example/")})
+    assert Encoding.digest(a) == Encoding.digest(%{url: url!("https://a.example/")})
+    refute Encoding.digest(a) == Encoding.digest(%{url: url!("https://b.example/")})
 
     t1 = %{url: url!("https://{s}.t.example/", subdomains: ["a"])}
     t2 = %{url: url!("https://{s}.t.example/", subdomains: ["b"])}
-    refute Document.digest(t1) == Document.digest(t2)
+    refute Encoding.digest(t1) == Encoding.digest(t2)
   end
 
   # -- generated URLs ---------------------------------------------------------------------

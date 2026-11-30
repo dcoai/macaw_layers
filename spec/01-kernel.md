@@ -6,157 +6,63 @@ Every declarative value Macaw reads is a **document**: pages, surfaces, template
 
 The kernel generalizes what visualize built for its designs, fragments, boards, snapshots and bundles. That code is spread over `Visualize.Chart.Migration`, `Chart.Limits`, `Chart.Codec.Tags`, `Chart.Codec`, `Chart.Validator`, `Chart.Names` and `Visualize.Vocabulary`. What is generic in it moves here; what is chart-specific stays in visualize as an implementer of the kernel's behaviors ([macaw_compose 00 §5](https://github.com/dcoai/macaw/blob/main/spec/00-overview.md#overview-order), step 2).
 
+**What every Macaw package shares is macaw_base's** ([macaw_base 01](https://github.com/dcoai/macaw_base/blob/main/spec/01-base.md#base), macaw#478): names, closed vocabularies, faults and their formatter, version lines, the canonical encoding and digest, and optional callbacks moved there at the package split, renamed `Macaw.Base.*`. The kernel builds on them, and §1–§4, §7 and §9 say what it takes from them. What stays here is the kernel's own: judging a document type's value, the gates and the JSON adapter, the forms and tags, untrusted strings and URLs, and the words for its own fault reasons.
+
 | Module | What it is | § |
 |---|---|---|
-| `Macaw.Layers.Names` | names a document declares: strings, never atoms made from data | 1 |
-| `Macaw.Layers.Vocabulary` | closed vocabularies looked up by spelling | 2 |
-| `Macaw.Layers.Fault` | the fault `{path, reason}`, its order, and the one formatter | 3 |
-| `Macaw.Layers.Version` | one version line per document type, and stepwise migration | 4 |
+| `Macaw.Base.Names`, `Macaw.Base.Vocabulary` (macaw_base) | names a document declares, and closed vocabularies looked up by spelling | 1, 2 |
+| `Macaw.Base.Fault` (macaw_base), `Macaw.Layers.Words` | the fault and its formatter; the words for the kernel's own reasons | 3 |
+| `Macaw.Base.Version` (macaw_base) | one version line per document type, and stepwise migration | 4 |
 | `Macaw.Layers.Document` | a value judged by its type, `check/2`, with no encoding | 5 |
 | `Macaw.Layers.Form`, `Macaw.Layers.Limits`, `Macaw.Layers.Scan` | the JSON adapter: the gates, in order, and reading a document to its value | 5 |
 | `Macaw.Layers.Tags`, `Macaw.Layers.Form` | the map and JSON forms: the codec, `to_json/2`, and the `$` tag table | 6 |
-| `Macaw.Layers.Document.digest/1` | a canonical digest | 7 |
-| `Macaw.Layers.Callback` | optional callbacks, found whether or not their module is loaded | 9 |
+| `Macaw.Base.Encoding` (macaw_base) | a canonical digest | 7 |
+| `Macaw.Base.Callback` (macaw_base) | optional callbacks, found whether or not their module is loaded | 9 |
 
 ## 1. Names {#kernel-names}
 
-**A name a document declares is a string:** a source, a field, a variable, a frame, a style, a fragment's key. Elixir input may spell a name as an atom, which is read as the string of the same spelling with `Atom.to_string/1`, which makes no atom. Nothing in the kernel ever makes an atom from document data.
+<!-- surfex: class orientation -->
 
-`Macaw.Layers.Names`:
-- `is_name/1`, a guard: a string, or an atom other than `nil`, `true` and `false`.
-- `name/1`: an atom's spelling (except `nil`, `true` and `false`), a string as it is, and any other value untouched, so a validator can name it as malformed.
-- `name?/1`: `true` for a non-empty string or an atom other than `nil`, `true` and `false`; `false` for anything else, the empty string included.
-- `category/1`: a category value as it is compared. An atom other than `nil`, `true` and `false` becomes its spelling; anything else stays as it is.
-- `same?/2`: two category values are one when they are equal or spell the same, so `:ok` and `"ok"` are one value and `true` and `"true"` are not.
-- `keys/1`: a plain map's keys as names, values untouched. A struct, or anything not a map, is returned unchanged.
-- `key/2`: the key of a map that spells a name, as `{:ok, key}`: the name itself when the map has it, else a key of the other spelling (an atom key for a string name, or a string key for an atom name). `:error` when none does, and for a name that is neither a string nor an atom.
-- `fetch/2`: `Map.fetch/2` by spelling, through `key/2`.
-
-```test:names-name
-name/1 reads :sales and "sales" as "sales", leaves nil, true, false, 3 and {:id, 1} untouched, and makes no atom
-```
-
-```test:names-predicate
-name?/1 holds for "a" and :a and not for "", nil, true, false, 1 or a list; is_name/1 agrees in a guard for every value but ""
-```
-
-```test:names-category
-category/1 turns :ok into "ok" and leaves nil, true, false, numbers and strings alone; same?/2 holds for :ok and "ok", and for 1 and 1, and not for true and "true"
-```
-
-```test:names-keys
-keys/1 rewrites %{a: 1, "b" => 2} to %{"a" => 1, "b" => 2}, and returns a struct or a list unchanged
-```
-
-```test:names-key
-key/2 and fetch/2 find a string name under an atom key and an atom name under a string key, prefer the exact key when both are present, and give :error for a missing name or one that is neither a string nor an atom
-```
+**A name a document declares is a string:** a source, a field, a variable, a frame, a style, a fragment's key. Nothing in the kernel ever makes an atom from document data. Names are macaw_base's `Macaw.Base.Names` ([macaw_base 01 §1](https://github.com/dcoai/macaw_base/blob/main/spec/01-base.md#base-names)): `is_name/1`, `name/1`, `name?/1`, `category/1`, `same?/2`, `keys/1`, `key/2` and `fetch/2`, specified and tested there. The kernel reads every name a document declares through them.
 
 ## 2. Closed vocabularies {#kernel-vocabulary}
 
-**A closed vocabulary is read from a string by lookup.** A table maps each member's spelling to the member, built from the vocabulary's own list. A reader looks a document's string up in it and never makes an atom of one. Nor does it ask the node whether such an atom exists (`String.to_existing_atom/1`): that would let a document probe the atom table, and make a read depend on which modules happen to be loaded. A string the table lacks is the caller's to refuse at its path.
+<!-- surfex: class orientation -->
 
-`Macaw.Layers.Vocabulary`:
-- `table/1`: the table of a list of atoms, `%{"spelling" => atom}`, built once, in a module attribute wherever the list is known at compile time.
-- `fetch/2`: `{:ok, member}` for a string the table (or, for a short list known only at run time, the list) has, else `:error`. Anything that is not a string is `:error`.
-- `read/2`: the member a string spells, or the string itself, so a validator refuses it by type at its path.
-
-```test:vocabulary-lookup
-a table of [:title, :caption] fetches "title" as :title, gives :error for "footer", for :title and for 1, and the list form agrees with the table form
-```
-
-```test:vocabulary-no-atoms
-reading 2 000 fresh strings through fetch/2 and read/2 makes none of them an atom, and read/2 returns each string as it was
-```
+**A closed vocabulary is read from a string by lookup,** never by making an atom or asking the node whether one exists. Vocabularies are macaw_base's `Macaw.Base.Vocabulary` ([macaw_base 01 §2](https://github.com/dcoai/macaw_base/blob/main/spec/01-base.md#base-vocabulary)): `table/1`, `fetch/2` and `read/2`, specified and tested there. The kernel's reader vocabularies (a type's keys and atoms, §6) are its tables.
 
 ## 3. Faults {#kernel-faults}
 
-**A fault is `{path, reason}`.** The path is a list of keys and indexes from the document's root: atoms or strings for keys, non-negative integers for list positions. A key the document type does not know stays at its own spelling, a string, so a fault can name it without an atom made (§1).
+**A fault is `{path, reason}`, every one is reported, they are ordered by path, and one formatter words them all.** The fault, its order and its formatter are macaw_base's `Macaw.Base.Fault` ([macaw_base 01 §3](https://github.com/dcoai/macaw_base/blob/main/spec/01-base.md#base-faults)): `sort/1`, `format/2`, `format_path/2` and `sentence/2`, with the general reasons' words (`:required`, `:unknown_key`, `:key_spelling`, `{:type, t}` for the general types, `{:enum, allowed}`, `{:unknown_atom, spelling}`, `{:newer_schema, needs, this}`, `:not_data` and `{:json, message}`). A caller's words come first, then the general ones.
 
-- **Every fault is reported, never just the first.** A reader collects them all.
-- **Faults are ordered by path:** `Macaw.Layers.Fault.sort/1` sorts by the path in Erlang term order, keeping the reader's order among faults at the same path.
-- **One formatter words every fault,** `Macaw.Layers.Fault.format/2`, as `path: words`.
-  - `format_path/2` spells a path as a person reads it: keys joined by `.`, an index as `[i]`, so `[:marks, 0, :channels]` is `marks[0].channels`. The empty path is the root, named by the option `root:` (default `"document"`; visualize's designs name it `"design"`). A path comes from input and may hold any term: an element that is no key or index (a list, a map, a PID) is shown with `inspect/1`, so spelling a path never fails (#35).
-  - The kernel words its own reasons, listed below. Any other reason is the document type's: `format/2` passes it to the function given as `words:`, and without one it is shown with `inspect/1`. A formatter never fails on a reason it does not know.
+**The kernel words its own reasons with `Macaw.Layers.Words.words/1`,** which answers `nil` for a reason that isn't layers' own, so base words the general ones. Every layers formatter passes it as `words:` after any type's own words: `Text.format/1`, `Theme.format/1`, and the `!` twins' messages of `Limits`, `Url.Policy` and `Store`. A caller formatting a layers fault itself passes it too: `Macaw.Base.Fault.format(fault, words: &Macaw.Layers.Words.words/1)`. A type's own words function answers `nil` for a reason it doesn't word.
 
-The kernel's reasons and their words:
+The kernel's own reasons and their words:
 
 | Reason | Words |
 |---|---|
-| `:required` | is required |
-| `:unknown_key` | is not a key of this node |
-| `:key_spelling` | is a name spelled like a key of this document; it would read back as the key |
-| `{:type, type}` | must be *type*, for the types below; any other type is the document type's to word |
-| `{:enum, allowed}` | must be one of *allowed*, each shown with `inspect/1`, joined by `, ` |
-| `{:unknown_atom, spelling}` | *spelling*, shown with `inspect/1`, is not an atom this reader knows; an adopter's atoms are given in vocabulary: |
-| `{:newer_schema, needs, this}` | needs schema v*needs*, this is v*this* |
 | `{:limit, name, max, given}` | for `:bytes`, is *given* bytes; the limit bytes is *max*; for `:depth`, is nested *given* deep; the limit depth is *max*; for `:items`, holds at least *given* items; the limit items is *max* (a scan that stops at the limit knows only that much) |
-| `{:json, message}` | JSON does not parse: *message* |
+| `{:limit_value, default}` | must be a positive integer up to the default *default*, or {:raise, max} above it |
+| `{:limit_loosened, default}` | is above the default *default*; a host raises a limit only by saying so, {:raise, max} |
+| `{:limit_not_raised, default}` | raises the limit to no more than its default *default*; tighten it with a plain value |
 | `{:unknown_tag, tag}` | *tag* is not a tag this document reads |
 | `{:retired_tag, tag, why}` | *tag* *why* |
-| `:not_data` | is not data, so it has no digest: a function, a PID, a reference, a port or an improper list (§7) |
 | `{:duplicate_kind, kind, other}` | declares the kind *kind*, which *other* declares too ([03 §1](03-stores.md#stores-behavior)) |
+| `{:unsafe, :font_family}`, `{:unsafe, :class}`, `{:unsafe, :identifier}` | the untrusted-text words of §8.1 |
+| `{:url, reason}`, `:needs_data_scheme`, `:needs_data_types` | the URL words of §8.2 and §8.3, which never quote the URL |
+| `:style_atom`, `:color_text`, `{:unknown_color, name}`, `{:unknown_ramp, name}`, `{:unresolved_color, name}` | the color words of [04 §1](04-themes.md#themes-color) |
 
-The types the kernel words in `{:type, type}`: `:string` (a string), `:name` (a name: a non-empty string), `:integer` (an integer), `:non_neg_integer` (a non-negative integer), `:pos_integer` (a positive integer), `:number` (a number), `:positive` (a positive number), `:boolean` (true or false), `:map` (a map), `:list` (a list), `:term` (a value with a document form: no function, PID, reference, port, tuple or struct), `:time` (an ISO 8601 time in UTC), `:utf8` (text in UTF-8), `:string_key` (a string key, as JSON's are), `{:enum, allowed}` (one of *allowed*), `{:list, t}` (a list of *t*), `{:map, t}` (a map from names to *t*), `{:node, kind}` (a *kind* node), `:url_policy` (a Macaw.Layers.Url.Policy), `:vocabulary` (%{keys: [atom], atoms: [atom]}), `:vocabularies` (a map from the store's types to vocabularies), `:fragment_type` (a fragment type: a module with kinds/0), and `{:one_of, types}` (each type's words joined by ` or `). A compound type whose part the kernel does not word is the document type's to word whole.
+The kernel's own types in `{:type, type}`, worded alone and inside base's compounds (`{:list, t}`, `{:map, t}`, `{:one_of, types}`) through `Macaw.Base.Fault.type_words/2`: `:color_value`, `:colors`, `:color_name`, `:unit` (a number in 0..1), `:step` (a step in 0..1000), `:host`, `:url`, `:url_policy` (a Macaw.Layers.Url.Policy), `:vocabulary` (%{keys: [atom], atoms: [atom]}), `:vocabularies` (a map from the store's types to vocabularies) and `:fragment_type` (a fragment type: a module with kinds/0).
 
-```test:faults-sort
-sort/1 orders faults by path, keys and indexes mixed, and keeps the given order of faults at one path; it is total over generated paths
-```
-
-```test:faults-path
-format_path/2 spells [:marks, 0, :channels] as marks[0].channels, [:frames, "main", "wdth"] as frames.main.wdth, and [] as the root option, "document" by default; an element that is no key or index is shown with inspect/1, never raising
-```
-
-```test:faults-words
-format/2 words each of the kernel's reasons as the table says, and every type in the list inside {:type, _}
-```
-
-```test:faults-fallback
-a reason the kernel does not word goes to the words: function, a {:type, t} with a type outside the kernel's list goes to it whole, and with no function the reason is shown with inspect/1; no reason makes format/2 fail
+```test:kernel-faults-words
+Words words each of the kernel's own reasons as the table says, and each of its types alone and inside a compound; it answers nil for a general reason, which base words; and over any reason, formatting with it never raises
 ```
 
 ## 4. Version lines and migration {#kernel-versions}
 
-**Each document type has its own version line,** a positive integer that starts at 1 and rises by one with each change that needs a migration. A document carries its version as the stamp `"$version"`: a string key at the top of the document, in the map form and the JSON form alike. Two types' lines are independent: a new step for one moves no other.
+<!-- surfex: class orientation -->
 
-A document type implements the behavior `Macaw.Layers.Version`:
-- `current/0`, the type's current version;
-- `step/2`, the pure migration of a document at one version to the next, `step(document, from)`, returning `{:ok, document}` at `from + 1`, or `{:error, faults}`. A step need not write the new stamp: the kernel does.
-
-`Macaw.Layers.Version.check/2` reads a document's version before anything else of it:
-- **A document with no stamp reads as current.**
-- **A stamp above the type's current version is refused by name** as `{[], {:newer_schema, needs, this}}`, where *needs* is the stamp and *this* the type's current version. Nothing else of the document is read, and its other faults are not reported: the reader can't know what they mean.
-- A stamp that is not a positive integer is `{["$version"], {:type, :pos_integer}}`.
-
-`Macaw.Layers.Version.migrate/2` brings a document to the type's current version:
-- a document at the current version, or with no stamp, is returned as it is, carrying the current stamp;
-- **an older one is migrated step by step,** each `step/2` in turn from the stamp to current, purely: no I/O, no clock, no process. The result carries the current stamp;
-- a step's faults stop the migration and are returned, ordered by path;
-- a newer or malformed stamp is refused by `check/2` before any step runs.
-
-```test:versions-unstamped
-a document with no stamp checks as the type's current version, and migrates unchanged but for the current stamp
-```
-
-```test:versions-newer
-a stamp above current is {[], {:newer_schema, needs, this}} alone, before any step runs and whatever else the document holds; a stamp of 0, -1, 1.0, "2" or nil is {["$version"], {:type, :pos_integer}}
-```
-
-```test:versions-steps
-a document at version 1 of a type at version 3 runs step 1 then step 2, in order, each seeing the stamp it migrates from, and ends at version 3; one at the current version runs no step
-```
-
-```test:versions-lines
-two types with their own lines migrate independently: a document of one is read against its own current version, never the other's
-```
-
-```test:versions-step-faults
-a step's faults stop the migration: no later step runs, and the faults come back ordered by path
-```
-
-```test:versions-pure
-over generated documents and versions, migrating gives the same result twice, and migrating a migrated document changes nothing
-```
+**Each document type has its own version line,** and a document carries its version as the stamp `"$version"`, a string key at the top of the document in the map form and the JSON form alike. Version lines are macaw_base's `Macaw.Base.Version` ([macaw_base 01 §4](https://github.com/dcoai/macaw_base/blob/main/spec/01-base.md#base-versions)): the behavior (`current/0`, `step/2`), `stamp/0`, `check/2` (no stamp reads as current, a newer stamp is refused by name before anything else is read) and `migrate/2` (pure, step by step), specified and tested there. A document type the kernel reads implements it, and the gates run `check/2` and `migrate/2` in their order (§5).
 
 ## 5. The gates {#kernel-gates}
 
@@ -164,7 +70,7 @@ over generated documents and versions, migrating gives the same result twice, an
 
 **The type judges its value.** A document type implements the behavior `Macaw.Layers.Document`, whose one callback, `validate/1`, judges the type's **value**: the terms Elixir holds (atom keys where the type has a key, string names elsewhere, atoms, times, the type's own structs), at the current version. `Macaw.Layers.Document.check/2` (`check(value, type)`) is how any value is judged, built in Elixir or read from an encoding: `{:ok, value}`, or the type's faults, ordered by path. No encoding is written or read, and no limit applies: the limits bound what reading an encoding costs.
 
-**An encoding from elsewhere is read through the gates,** in this order, by the JSON adapter (§6): `Macaw.Layers.Form.gates/3` (`gates(input, type, opts)`), whether the document came from a file, a database or an object store. A fetched document is untrusted input: the same gates apply, and nothing in it is evaluated. The type implements `Macaw.Layers.Version` (§4).
+**An encoding from elsewhere is read through the gates,** in this order, by the JSON adapter (§6): `Macaw.Layers.Form.gates/3` (`gates(input, type, opts)`), whether the document came from a file, a database or an object store. A fetched document is untrusted input: the same gates apply, and nothing in it is evaluated. The type implements macaw_base's `Macaw.Base.Version` (§4).
 
 1. **Bytes.** An encoded document (a JSON binary) longer than the `bytes` limit is refused as `{[], {:limit, :bytes, max, given}}` before anything else is done with it.
 2. **Decode with `depth` and `items` limits, by a scan that stops at a limit.** `Macaw.Layers.Scan` walks the encoded bytes, tracking strings and their escapes, the nesting, and the entries of each object and array. It builds no value: it holds one frame per open container and the current key of each open object, so its fault can name a path. **It stops at the first limit it passes** and reports that one. Only a document that passes the scan is decoded, with Elixir's `JSON`.
@@ -336,48 +242,12 @@ tag/2 with a literal tag the table lacks is a compile error naming the table, a 
 
 ## 7. The digest {#kernel-digest}
 
-**`Macaw.Layers.Document.digest/1` fingerprints a value: the term itself, never a representation of it.** It takes any data term and returns 64 lowercase hex characters, the SHA-256 of the term's **canonical encoding**. A value has one digest however it was built and whatever form it is later written in. Its map form or JSON form is another term with a digest of its own, so identity never depends on a representation existing (macaw#188).
+**A value's digest fingerprints the term itself, never a representation of it.** The canonical encoding and digest are macaw_base's (`Macaw.Base.Encoding.digest/1`, `encode/1` and `version/0`, and the `Macaw.Base.Digest` protocol, [macaw_base 01 §5](https://github.com/dcoai/macaw_base/blob/main/spec/01-base.md#base-digest)), moved from `Macaw.Layers.Document` unchanged byte for byte, and specified and tested there. A value has one digest however it was built and whatever form it is later written in. Its map form or JSON form, which the kernel's Form writes, is another term with a digest of its own, so identity never depends on a representation existing (macaw#188). Records, base renders and bundles cite a value by it.
 
-The canonical encoding is one version byte, `1`, then the term, every part tagged by its type and self-delimiting. Sizes are unsigned 64-bit and every number is big-endian:
-
-| Term | Encoding |
-|---|---|
-| an atom (`nil`, `true` and `false` too) | `a`, its name's byte size, its name in UTF-8 |
-| a binary | `b`, its byte size, its bytes |
-| a bitstring of another size | `s`, its bit size, its bits padded with zeros to a whole byte |
-| an integer, of any size | `i`, the byte size of its decimal spelling, that spelling (`-` for a negative) |
-| a float | `f`, its IEEE 754 64-bit form |
-| a list | `l`, its length, each element |
-| a tuple | `t`, its size, each element |
-| a map | `m`, its size, then each key's encoding followed by its value's, ordered by the keys' encodings bytewise |
-
-- **Key order never matters,** and different terms have different encodings: `1` and `1.0`, `0.0` and `-0.0` (as under `===`), `:a` and `"a"`, `{:a}` and `[:a]`, a map holding `nil` and one lacking the key.
-- **A struct is its canonical term** (`Macaw.Layers.Digest.canonical/1`), encoded in its place wherever it appears, nested in maps, lists and tuples too. The fallback, for every struct whose type doesn't implement the protocol, is its map, `__struct__` and all. So a `DateTime` carries its zone, offset and precision, two `DateTime`s at one instant in different zones differ, and a struct differs from its bare map.
-- **A struct whose fields are a layout of its contents implements the protocol,** answering the term its identity is (a chunked table, its columns' values whatever the chunks), so equal values laid out differently get one digest. The answer must be data and is encoded as any term is, a struct in it by its own canonical term. No struct in the library implements it, so no digest the kernel made before the hook changes.
-- **The encoding is exposed:** `Document.encode/1` is a term's encoding without the version byte, `{:ok, iodata}`, and `Document.encoding_version/0` that byte, so `digest(t)` is the SHA-256 of `encoding_version()` followed by `encode(t)`'s bytes. A type whose canonical term is large hashes its parts as it goes and gets the same digest, with no second encoder of its own.
-- **A term that is not data is a fault, never a raise** (#35): a function, a PID, a reference, a port or an improper list is `:not_data` at its path, every one, and `digest/1` and `encode/1` answer `{:error, faults}` (a map key that is not data at its entry's path). `digest/1` answers `{:ok, digest}` otherwise. `digest!/1` and `encode!/1` raise `ArgumentError` there, naming the paths, for a value the caller built and knows is data.
-
-Records, base renders and bundles cite a value by its digest. **The canonical encoding is part of the kernel's contract.** Changing it changes every digest, so it changes only with a new major version. Its version byte is what such a change would move.
-
-```test:digest-order
-over generated data terms (atoms, strings, integers beyond 64 bits, floats, dates, times, structs, lists, tuples, and maps with atom and string keys), the digest is unchanged by reordering keys at any depth, and is 64 lowercase hex characters
+```test:kernel-digest-cite
+a value built two ways has one digest, any change to it is another, and its map form, which Form writes, is a different term with a digest of its own
 ```
 
-```test:digest-differs
-over generated pairs of different terms, the digests differ; 1 and 1.0, 0.0 and -0.0, :a and "a", {:a} and [:a], a held nil and a missing key, a bitstring and its padded binary, a struct and its map, and two DateTimes differing only in precision or zone each differ
-```
-
-```test:digest-golden
-fixed values' digests are the recorded ones, computed independently from this section's table, so any change to the encoding fails the test
-```
-
-```test:digest-canonical
-a struct implementing the protocol digests as its canonical term, alone and nested in a map, a list and a tuple, so two layouts of one value share a digest; a struct without an implementation digests as its map, as before; over generated data terms the digest is the SHA-256 of the version byte and encode/1
-```
-
-```test:digest-not-data
-a function, a PID, a reference and an improper list are each :not_data at the root, and every term that is not data in a map, a list and a tuple, keys too, is :not_data at its path, all at once; digest!/1 and encode!/1 raise naming the paths
-```
 
 ## 8. Untrusted strings {#kernel-untrusted}
 
@@ -480,9 +350,9 @@ read/3 without urls: refuses every URL, reads it under a policy that allows it, 
 
 ## 9. Optional callbacks {#kernel-callbacks}
 
-**An optional callback is found whether or not its module is loaded.** A behavior's optional callbacks (a type's `encode_value/1`, `decode_value/2`, `identity/2`, `inline/2`, `current/0` and the rest) are asked for through `Macaw.Layers.Callback.exported?/3`, which loads the module before it answers. `function_exported?/3` alone answers `false` for a module the VM hasn't loaded yet, and modules load lazily in dev, test and `iex`: a bare check would take, silently, the path of a type that lacks the callback, depending on what ran first. A module that can't be loaded raises: a type that doesn't exist is a mistake, not a type without the callback.
+**An optional callback is found whether or not its module is loaded.** A behavior's optional callbacks (a type's `encode_value/1`, `decode_value/2`, `identity/2`, `inline/2`, `current/0` and the rest) are asked for through macaw_base's `Macaw.Base.Callback.exported?/3` ([macaw_base 01 §6](https://github.com/dcoai/macaw_base/blob/main/spec/01-base.md#base-callbacks)), which loads the module before it answers, so a bare `function_exported?/3` never silently takes the path of a type that lacks the callback because the module wasn't loaded yet. Every site in the kernel that asks for one goes through it.
 
-CI refuses a bare `function_exported?/3` anywhere in `lib/` but `Macaw.Layers.Callback` (`ci/callbacks.exs`).
+CI refuses a bare `function_exported?/3` anywhere in `lib/` (`ci/callbacks.exs`).
 
 ```test:callbacks-unloaded
 with the type module unloaded first, exported?/3 finds its callback, encode_term/2 writes the type's own value, from_map/2 reads it back, and the cascade replaces an element by its identity; a module that doesn't exist raises

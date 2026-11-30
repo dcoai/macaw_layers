@@ -7,7 +7,8 @@ defmodule Macaw.Layers.Color.Interpolate do
   # and OKLCH as CSS Color 4 §12 interpolates them. Each result is built by the space's own
   # constructor, so it is within that constructor's gamut mapping.
 
-  alias Macaw.Layers.{Color, Fault}
+  alias Macaw.Base.Fault
+  alias Macaw.Layers.Color
 
   @spaces [:rgb, :hsl, :hsl_long, :lab, :hcl, :hcl_long, :oklab, :oklch]
 

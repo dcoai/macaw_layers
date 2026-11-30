@@ -13,7 +13,7 @@ defmodule Macaw.Layers.Fragment.Cascade do
   #
   # Ported from visualize's `Visualize.Chart.Stack`.
 
-  alias Macaw.Layers.Callback
+  alias Macaw.Base.Callback
   alias Macaw.Layers.Fragment.Compose
 
   @spec cascade(module(), map(), map()) :: map()

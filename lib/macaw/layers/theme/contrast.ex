@@ -105,7 +105,7 @@ defmodule Macaw.Layers.Theme.Contrast do
   end
 
   @doc false
-  @spec check_color(term(), :roles | :open) :: :ok | {:error, [Macaw.Layers.Fault.t(), ...]}
+  @spec check_color(term(), :roles | :open) :: :ok | {:error, [Macaw.Base.Fault.t(), ...]}
   def check_color({:ok, value}, profile), do: check_color(value, profile)
 
   def check_color(value, profile) when profile in [:roles, :open] do

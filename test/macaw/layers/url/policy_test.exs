@@ -7,13 +7,17 @@ defmodule Macaw.Layers.Url.PolicyTest do
   """
   use ExUnit.Case, async: true
 
-  alias Macaw.Layers.{Fault, Form, Url, Vocabulary}
+  alias Macaw.Base.Vocabulary
+  alias Macaw.Layers.{Form, Url}
   alias Macaw.Layers.Url.Policy
 
   doctest Policy
 
+  # A fault as layers words it (spec/01 §3).
+  defp format(fault), do: Macaw.Base.Fault.format(fault, words: &Macaw.Layers.Words.words/1)
+
   defmodule Page do
-    @behaviour Macaw.Layers.Version
+    @behaviour Macaw.Base.Version
     @behaviour Macaw.Layers.Document
     @behaviour Macaw.Layers.Form
 
@@ -21,9 +25,9 @@ defmodule Macaw.Layers.Url.PolicyTest do
       use Macaw.Layers.Tags, live: []
     end
 
-    @impl Macaw.Layers.Version
+    @impl Macaw.Base.Version
     def current, do: 1
-    @impl Macaw.Layers.Version
+    @impl Macaw.Base.Version
     def step(_doc, from), do: raise("Page has no step from #{from}")
     @impl Macaw.Layers.Document
     def validate(_doc), do: :ok
@@ -129,13 +133,13 @@ defmodule Macaw.Layers.Url.PolicyTest do
       })
 
     assert {:error, [fault]} = Form.read(json, Page, urls: @https)
-    line = Fault.format(fault)
+    line = format(fault)
     assert line == "url: the URL's scheme is refused: this host does not allow it"
     refute line =~ "secret-token"
     refute line =~ "javascript"
 
     for reason <- [:scheme, :http, :data_type, :host],
-        do: refute(Fault.format({[:url], {:url, reason}}) =~ "{:url")
+        do: refute(format({[:url], {:url, reason}}) =~ "{:url")
   end
 
   @tag verifies: "url-policy-new"
@@ -172,7 +176,7 @@ defmodule Macaw.Layers.Url.PolicyTest do
       assert_raise ArgumentError, ~r/the URL policy can't be built/, fn -> Policy.new!(opts) end
 
       for {path, reason} <- faults,
-          do: refute(Macaw.Layers.Fault.format({path, reason}) =~ "{:", inspect(reason))
+          do: refute(format({path, reason}) =~ "{:", inspect(reason))
     end
 
     assert Policy.narrow(@https, schemes: ["https"], http: true) ==

@@ -4,7 +4,8 @@ defmodule Macaw.Layers.ErrorsValuesTest do
   use ExUnit.Case, async: true
   use ExUnitProperties
 
-  alias Macaw.Layers.{Bundle, Document, Fault, Form}
+  alias Macaw.Base.Fault
+  alias Macaw.Layers.{Bundle, Form}
   alias Macaw.Layers.Theme.Document, as: ThemeDocument
   alias Macaw.Layers.Url.Policy
 
@@ -165,7 +166,13 @@ defmodule Macaw.Layers.ErrorsValuesTest do
   end
 
   defp value?({:ok, _value}), do: true
-  defp value?({:error, [_ | _] = faults}), do: Enum.all?(faults, &is_binary(Fault.format(&1)))
+
+  defp value?({:error, [_ | _] = faults}),
+    do:
+      Enum.all?(faults, fn fault ->
+        is_binary(Fault.format(fault, words: &Macaw.Layers.Words.words/1))
+      end)
+
   defp value?(_other), do: false
 
   @tag verifies: "layers-errors-values"
@@ -217,28 +224,6 @@ defmodule Macaw.Layers.ErrorsValuesTest do
           else: Bundle.from_map(given, [ThemeDocument], opts)
 
       assert value?(result)
-    end
-  end
-
-  @tag verifies: "layers-errors-values"
-  property "a digest is a value over any term, and digest!/1 raises exactly where it errs" do
-    check all(t <- any_term()) do
-      case Document.digest(t) do
-        {:ok, digest} ->
-          assert Document.digest!(t) == digest
-
-        {:error, [_ | _] = faults} = result ->
-          assert value?(result)
-          assert Enum.all?(faults, &match?({path, :not_data} when is_list(path), &1))
-          assert_raise ArgumentError, fn -> Document.digest!(t) end
-      end
-    end
-  end
-
-  @tag verifies: "layers-errors-values"
-  property "a fault's path is worded whatever it holds" do
-    check all(path <- list_of(any_term(), max_length: 4)) do
-      assert is_binary(Fault.format({path, :required}))
     end
   end
 

@@ -6,7 +6,8 @@ defmodule Macaw.Layers.ConfigValuesTest do
   use ExUnit.Case, async: true
   use ExUnitProperties
 
-  alias Macaw.Layers.{Fault, Limits}
+  alias Macaw.Base.Fault
+  alias Macaw.Layers.Limits
   alias Macaw.Layers.Url.Policy
 
   defp junk do

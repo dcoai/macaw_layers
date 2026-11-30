@@ -2,7 +2,8 @@ defmodule Macaw.Layers.DocumentTest do
   use ExUnit.Case, async: true
   use ExUnitProperties
 
-  alias Macaw.Layers.{Document, Fault, Form, Limits, Scan, Vocabulary}
+  alias Macaw.Base.{Fault, Vocabulary}
+  alias Macaw.Layers.{Document, Form, Limits, Scan}
 
   doctest Document
 
@@ -14,14 +15,14 @@ defmodule Macaw.Layers.DocumentTest do
   # `%{"block" => …}`, which deepens the document by one. Its value is judged as terms: a
   # title, and blocks of anything, a tuple included, which the JSON form can't write.
   defmodule Page do
-    @behaviour Macaw.Layers.Version
+    @behaviour Macaw.Base.Version
     @behaviour Macaw.Layers.Document
     @behaviour Macaw.Layers.Form
 
-    @impl Macaw.Layers.Version
+    @impl Macaw.Base.Version
     def current, do: 2
 
-    @impl Macaw.Layers.Version
+    @impl Macaw.Base.Version
     def step(doc, 1),
       do: {:ok, Map.update(doc, "blocks", [], fn bs -> Enum.map(bs, &%{"block" => &1}) end)}
 
@@ -312,9 +313,12 @@ defmodule Macaw.Layers.DocumentTest do
       assert_raise ArgumentError, ~r/the limits can't be built/, fn -> Limits.new!(bad) end
     end
 
-    # Every fault is worded by the kernel.
+    # Every fault is worded by layers (Macaw.Layers.Words).
     for reason <- [{:limit_loosened, 64}, {:limit_value, 64}, {:limit_not_raised, 64}],
-        do: refute(Macaw.Layers.Fault.format({[:depth], reason}) =~ "{:limit")
+        do:
+          refute(
+            Fault.format({[:depth], reason}, words: &Macaw.Layers.Words.words/1) =~ "{:limit"
+          )
 
     # A reader answers its limits' faults under :limits, reading nothing.
     assert Form.read("{}", Page, limits: [items: 200_000]) ==

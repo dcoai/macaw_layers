@@ -56,6 +56,12 @@ defmodule Macaw.Layers.MixProject do
 
   defp deps do
     [
+      # What every Macaw package shares: names, vocabularies, faults, version lines, the
+      # canonical encoding and digest, optional callbacks (spec/00 §4, macaw#478). By git
+      # until the family's release; CI fetches it with the job's token (.gitlab-ci.yml).
+      {:macaw_base,
+       git: "git@gitlab.conet.yarina.org:dco-tek/macaw/macaw_base.git",
+       ref: "3da126d35435f7a44625d5063780258964c8bec1"},
       {:stream_data, "~> 1.1", only: :test},
       # Docs for Hex (macaw_compose#155); dev only.
       {:ex_doc, "~> 0.34", only: :dev, runtime: false},

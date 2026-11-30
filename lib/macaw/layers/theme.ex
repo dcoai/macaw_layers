@@ -346,7 +346,7 @@ defmodule Macaw.Layers.Theme do
   """
   @spec cue(String.t() | atom()) ::
           {:ok, %{glyph: atom(), dash: String.t() | nil}}
-          | {:error, [Macaw.Layers.Fault.t(), ...]}
+          | {:error, [Macaw.Base.Fault.t(), ...]}
   def cue(role) do
     case Map.fetch(@cues, Names.name(role)) do
       {:ok, cue} -> {:ok, cue}
@@ -368,7 +368,7 @@ defmodule Macaw.Layers.Theme do
   all literal colors (a theme built by hand), `{:unresolved_ramp, name}` at `[:name]`.
   """
   @spec ramp(t(), ramp_name(), number()) ::
-          {:ok, Color.t()} | {:error, [Macaw.Layers.Fault.t(), ...]}
+          {:ok, Color.t()} | {:error, [Macaw.Base.Fault.t(), ...]}
   def ramp(%__MODULE__{} = theme, name, t) do
     name = Names.name(name)
     anchors = if is_binary(name), do: Table.anchors(theme, name)
@@ -414,7 +414,7 @@ defmodule Macaw.Layers.Theme do
       iex> Macaw.Layers.Theme.style(Macaw.Layers.Theme.default(), :muted)
       {:ok, %{opacity: 0.25}}
   """
-  @spec style(t(), style_name()) :: {:ok, map()} | {:error, [Macaw.Layers.Fault.t(), ...]}
+  @spec style(t(), style_name()) :: {:ok, map()} | {:error, [Macaw.Base.Fault.t(), ...]}
   def style(%__MODULE__{} = theme, {:style, i}) when is_integer(i) and i >= 1,
     do: {:ok, entry(theme, Palette.series_at(own_styles(theme), i))}
 
@@ -530,7 +530,7 @@ defmodule Macaw.Layers.Theme do
       iex> Macaw.Layers.Theme.new(axis: "#555")
       {:error, [{[:axis], {:type, :color}}]}
   """
-  @spec new(keyword() | map()) :: {:ok, t()} | {:error, [Macaw.Layers.Fault.t(), ...]}
+  @spec new(keyword() | map()) :: {:ok, t()} | {:error, [Macaw.Base.Fault.t(), ...]}
   def new(fields), do: merge(%{default() | dark: nil}, fields)
 
   @doc "`new/1`, or an `ArgumentError` naming every fault: a theme written in code."
@@ -543,14 +543,19 @@ defmodule Macaw.Layers.Theme do
   end
 
   @doc """
-  A theme's fault as a person reads it, its path from the fields: the kernel's words
-  (`Macaw.Layers.Fault.format/2`), and a theme's own reasons.
+  A theme's fault as a person reads it, its path from the fields: a theme's own reasons,
+  then layers' (`Macaw.Layers.Words`), then the general ones (`Macaw.Base.Fault.format/2`).
 
       iex> Macaw.Layers.Theme.format({[:axis], {:type, :color}})
       ~s|axis: must be a literal color, and text never is one: read it with Macaw.Layers.Color.parse/1, or write ~RGB"..."|
   """
-  @spec format(Macaw.Layers.Fault.t()) :: String.t()
-  def format(fault), do: Macaw.Layers.Fault.format(fault, root: "theme", words: &Fields.words/1)
+  @spec format(Macaw.Base.Fault.t()) :: String.t()
+  def format(fault),
+    do:
+      Macaw.Base.Fault.format(fault,
+        root: "theme",
+        words: [&Fields.words/1, &Macaw.Layers.Words.words/1]
+      )
 
   defp unbuilt(fields, faults) do
     name =
@@ -595,7 +600,7 @@ defmodule Macaw.Layers.Theme do
       ...> |> Macaw.Layers.Theme.resolve(:info, :css)
       {:ok, "var(--mw-info, #2f5d8a)"}
   """
-  @spec merge(t(), keyword() | map()) :: {:ok, t()} | {:error, [Macaw.Layers.Fault.t(), ...]}
+  @spec merge(t(), keyword() | map()) :: {:ok, t()} | {:error, [Macaw.Base.Fault.t(), ...]}
   def merge(%__MODULE__{} = theme, fields) do
     with {:ok, fields} <- fields(fields) do
       {extensions, fields} = Map.pop(fields, :extensions, theme.extensions)
@@ -632,7 +637,7 @@ defmodule Macaw.Layers.Theme do
 
   @doc false
   # The extensions a theme carries, checked against the library's names (`Extension.check/3`).
-  @spec check_extensions(term()) :: :ok | {:error, [Macaw.Layers.Fault.t(), ...]}
+  @spec check_extensions(term()) :: :ok | {:error, [Macaw.Base.Fault.t(), ...]}
   def check_extensions(extensions),
     do:
       Extension.check(
@@ -646,7 +651,7 @@ defmodule Macaw.Layers.Theme do
   # path from the theme: its `font_family`, and each own palette entry's string
   # `font.family` and its `class`, in a list entry at the node's index. `defaults` is an
   # adopter's node, not read here: the adopter judges it with `Macaw.Layers.Untrusted`.
-  @spec unsafe(t()) :: [Macaw.Layers.Fault.t()]
+  @spec unsafe(t()) :: [Macaw.Base.Fault.t()]
   def unsafe(%__MODULE__{} = theme) do
     family = Untrusted.check(:font_family, theme.font_family, [:font_family])
 
@@ -895,7 +900,7 @@ defmodule Macaw.Layers.Theme do
   that is neither, `{:enum, [:literal, :css]}` at `[:mode]`.
   """
   @spec resolve(t(), slot() | ramp_position(), mode()) ::
-          {:ok, Color.t() | String.t() | number()} | {:error, [Macaw.Layers.Fault.t(), ...]}
+          {:ok, Color.t() | String.t() | number()} | {:error, [Macaw.Base.Fault.t(), ...]}
   def resolve(%__MODULE__{}, _slot, mode) when mode not in [:literal, :css],
     do: {:error, [{[:mode], {:enum, [:literal, :css]}}]}
 
@@ -950,7 +955,7 @@ defmodule Macaw.Layers.Theme do
       {:ok, "--mw-series-1"}
   """
   @spec css_name(atom() | String.t()) ::
-          {:ok, String.t()} | {:error, [Macaw.Layers.Fault.t(), ...]}
+          {:ok, String.t()} | {:error, [Macaw.Base.Fault.t(), ...]}
   def css_name(name) do
     spelled = Names.name(name)
 
@@ -975,7 +980,7 @@ defmodule Macaw.Layers.Theme do
       ...>   do: Macaw.Layers.Color.to_css(ink)
       ["#ffffff", "#333333", "#000000"]
   """
-  @spec ink(t(), Color.t() | nil) :: {:ok, Color.t()} | {:error, [Macaw.Layers.Fault.t(), ...]}
+  @spec ink(t(), Color.t() | nil) :: {:ok, Color.t()} | {:error, [Macaw.Base.Fault.t(), ...]}
   def ink(%__MODULE__{} = theme, under) do
     cond do
       under == nil or Color.literal?(under) -> {:ok, Contrast.ink(theme, under)}
@@ -1002,7 +1007,7 @@ defmodule Macaw.Layers.Theme do
   is neither `{:enum, [:roles, :open]}` at `[:profile]`. A builder's answer is checked as
   its value.
   """
-  @spec check_color(term(), :roles | :open) :: :ok | {:error, [Macaw.Layers.Fault.t(), ...]}
+  @spec check_color(term(), :roles | :open) :: :ok | {:error, [Macaw.Base.Fault.t(), ...]}
   defdelegate check_color(value, profile), to: Contrast
 
   @doc """

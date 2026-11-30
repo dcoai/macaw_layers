@@ -1,7 +1,7 @@
 defmodule Macaw.Layers.Theme.Palette do
   @moduledoc false
 
-  import Macaw.Layers.Names, only: [is_name: 1]
+  import Macaw.Base.Names, only: [is_name: 1]
 
   alias Macaw.Layers.Fragment
   alias Macaw.Layers.Theme.{Names, Slots}

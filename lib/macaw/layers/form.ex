@@ -24,7 +24,7 @@ defmodule Macaw.Layers.Form do
   its path, never where it was built.
 
   A document type implements this behavior: its tag table, the keys it reads as atoms, and
-  the atoms a `$atom` may spell, each a closed table (`Macaw.Layers.Vocabulary`), so no
+  the atoms a `$atom` may spell, each a closed table (`Macaw.Base.Vocabulary`), so no
   atom is ever made from a document. A type with values of its own (a struct, a tuple)
   writes and reads them through `c:encode_value/1` and `c:decode_value/2`, under its own
   live tags.
@@ -57,7 +57,8 @@ defmodule Macaw.Layers.Form do
   `encode_term/3` as `at`.
   """
 
-  alias Macaw.Layers.{Callback, Document, Fault, Limits, Scan, Tags, Url, Version, Vocabulary}
+  alias Macaw.Base.{Callback, Fault, Version, Vocabulary}
+  alias Macaw.Layers.{Document, Limits, Scan, Tags, Url}
 
   @stamp "$version"
 
@@ -159,7 +160,7 @@ defmodule Macaw.Layers.Form do
 
   @doc """
   The value's JSON form, stamped `"$version"` with the type's current version where the
-  type has a version line (`c:Macaw.Layers.Version.current/0`): `{:ok, json}`, or every
+  type has a version line (`c:Macaw.Base.Version.current/0`): `{:ok, json}`, or every
   value and key without a form, by path. The value is not judged here: that is
   `Macaw.Layers.Document.check/2`. A string that is not UTF-8, a value or a key, has no
   JSON form: `{:type, :utf8}` at its path. `vocabulary:` as `to_map/3` takes it.
@@ -189,7 +190,7 @@ defmodule Macaw.Layers.Form do
   4. **migrate**, step by step;
   5. **recount** `depth` and `items`, since a migration can grow a document.
 
-  `type` implements `Macaw.Layers.Version`. `limits:` tightens the limits, or raises one by
+  `type` implements `Macaw.Base.Version`. `limits:` tightens the limits, or raises one by
   name, as `Macaw.Layers.Limits.new/1` takes them; limits it refuses are its faults under
   `[:limits]`, before any input is read. Nothing in the document is evaluated, and its
   value is not judged: that is `read/3`.
@@ -217,7 +218,7 @@ defmodule Macaw.Layers.Form do
   refuses it.
 
   `input` is a JSON document, a binary, or its decoded map form. `type` implements this
-  behavior, `Macaw.Layers.Version` and `Macaw.Layers.Document`. `limits:` as `gates/3`
+  behavior, `Macaw.Base.Version` and `Macaw.Layers.Document`. `limits:` as `gates/3`
   takes them.
 
   **The vocabulary is the reader's.** The words a document may spell as atoms are the

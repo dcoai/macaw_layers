@@ -27,7 +27,7 @@ defmodule Macaw.Layers.Text.Estimate do
   @em 0.6
 
   @typedoc "A refusal: every fault with its path."
-  @type error :: {:error, [Macaw.Layers.Fault.t(), ...]}
+  @type error :: {:error, [Macaw.Base.Fault.t(), ...]}
 
   @doc "`0.6`, the advance per grapheme in ems."
   @spec em() :: float()

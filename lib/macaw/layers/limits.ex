@@ -15,13 +15,13 @@ defmodule Macaw.Layers.Limits do
   (a bundle import). A plain value above the default is a fault, so no limit is loosened
   by mistake.
 
-  A fault is `{path, {:limit, name, max, given}}`, worded by `Macaw.Layers.Fault.format/2`.
+  A fault is `{path, {:limit, name, max, given}}`, worded by `Macaw.Layers.Words`.
 
   The walk over a decoded term is the generic part of visualize's
   `Visualize.Chart.Limits.structure/2`.
   """
 
-  alias Macaw.Layers.Fault
+  alias Macaw.Base.Fault
 
   @defaults %{bytes: 8_000_000, depth: 64, items: 100_000}
 
@@ -87,7 +87,9 @@ defmodule Macaw.Layers.Limits do
       {:error, faults} ->
         raise ArgumentError,
               "the limits can't be built:\n" <>
-                Enum.map_join(faults, "\n", &("  " <> Fault.format(&1, root: "limits")))
+                Enum.map_join(faults, "\n", fn fault ->
+                  "  " <> Fault.format(fault, root: "limits", words: &Macaw.Layers.Words.words/1)
+                end)
     end
   end
 

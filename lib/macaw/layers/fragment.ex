@@ -26,7 +26,8 @@ defmodule Macaw.Layers.Fragment do
   """
 
   alias Macaw.Layers.Fragment.{Cascade, Compose}
-  alias Macaw.Layers.{Fault, Form, Names, Use, Var, Vocabulary}
+  alias Macaw.Base.{Fault, Names, Vocabulary}
+  alias Macaw.Layers.{Form, Use, Var}
 
   @typedoc "A node kind of a document type."
   @type kind :: atom()

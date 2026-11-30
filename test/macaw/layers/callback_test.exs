@@ -4,7 +4,8 @@ defmodule Macaw.Layers.CallbackTest do
   # can run beside the rest.
   use ExUnit.Case, async: true
 
-  alias Macaw.Layers.{Callback, Form, Fragment, Var}
+  alias Macaw.Base.Callback
+  alias Macaw.Layers.{Form, Fragment, Var}
   alias Macaw.Layers.Test.ColdDesign
 
   # Unloads the type, as a fresh `iex` or test run has it before anything touches it.

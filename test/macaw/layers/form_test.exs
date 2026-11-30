@@ -3,7 +3,8 @@ defmodule Macaw.Layers.FormTest do
   use ExUnit.Case, async: true
   use ExUnitProperties
 
-  alias Macaw.Layers.{Form, Tags, Vocabulary}
+  alias Macaw.Base.Vocabulary
+  alias Macaw.Layers.{Form, Tags}
   alias Macaw.Layers.Test.Atoms
 
   doctest Tags
@@ -18,13 +19,13 @@ defmodule Macaw.Layers.FormTest do
   # A card at version 1: its keys, the atoms its documents may spell, and a value of its
   # own, `{:ratio, a, b}`, written under `$ratio`. `$color` is live but not read here.
   defmodule Card do
-    @behaviour Macaw.Layers.Version
+    @behaviour Macaw.Base.Version
     @behaviour Macaw.Layers.Document
     @behaviour Macaw.Layers.Form
 
-    @impl Macaw.Layers.Version
+    @impl Macaw.Base.Version
     def current, do: 1
-    @impl Macaw.Layers.Version
+    @impl Macaw.Base.Version
     def step(_doc, from), do: raise("Card has no step from #{from}")
 
     @impl Macaw.Layers.Document
@@ -260,7 +261,7 @@ defmodule Macaw.Layers.FormTest do
 
   @tag verifies: "forms-name-maps"
   test "a type without name_map?/1 has no name maps: every map is a node, at any depth" do
-    refute Macaw.Layers.Callback.exported?(Card, :name_map?, 1)
+    refute Macaw.Base.Callback.exported?(Card, :name_map?, 1)
 
     assert Form.from_map(%{"blocks" => %{"n" => %{"title" => 1, "$$size" => 2}}}, Card) ==
              {:ok, %{blocks: %{"n" => %{:title => 1, "$size" => 2}}}}
@@ -416,8 +417,9 @@ defmodule Macaw.Layers.FormTest do
     assert Card.Tags.read(%{"a" => %{"$tint" => "red"}, "c" => %{"$$data" => 1}}) ==
              {:ok, %{"a" => %{"$color" => "red"}, "c" => %{"$$data" => 1}}}
 
-    assert Macaw.Layers.Fault.format(
-             {["b", 1], {:retired_tag, "$cols", "was removed: say columns"}}
+    assert Macaw.Base.Fault.format(
+             {["b", 1], {:retired_tag, "$cols", "was removed: say columns"}},
+             words: &Macaw.Layers.Words.words/1
            ) ==
              ~s(b[1]: "$cols" was removed: say columns)
 

@@ -9,7 +9,7 @@ defmodule Macaw.Layers.Fragment.Compose do
   #
   # Ported from visualize's `Visualize.Chart.Compose`.
 
-  alias Macaw.Layers.{Callback, Fault}
+  alias Macaw.Base.{Callback, Fault}
 
   @spec merge(module(), map(), map()) :: {:ok, map()} | {:error, [Fault.t(), ...]}
   def merge(type, a, b) do

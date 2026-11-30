@@ -13,7 +13,8 @@ defmodule Macaw.Layers.Test.Design do
   @behaviour Macaw.Layers.Fragment
   @behaviour Macaw.Layers.Form
 
-  alias Macaw.Layers.{Fragment, Use, Var, Vocabulary}
+  alias Macaw.Base.Vocabulary
+  alias Macaw.Layers.{Fragment, Use, Var}
 
   @keys %{
     design: %{
@@ -92,7 +93,7 @@ defmodule Macaw.Layers.Test.Design do
   @impl Macaw.Layers.Fragment
   def bind_holes(:label, :text, text, bindings) when is_binary(text) do
     Regex.replace(~r/\{\{(\w+)\}\}/, text, fn whole, name ->
-      case Macaw.Layers.Names.fetch(bindings, name) do
+      case Macaw.Base.Names.fetch(bindings, name) do
         {:ok, %Var{name: renamed}} -> "{{#{renamed}}}"
         {:ok, value} -> to_string(value)
         :error -> whole

@@ -49,13 +49,14 @@ defmodule Macaw.Layers.Theme.Document do
   """
 
   @behaviour Macaw.Layers.Document
-  @behaviour Macaw.Layers.Version
+  @behaviour Macaw.Base.Version
   @behaviour Macaw.Layers.Form
   @behaviour Macaw.Layers.Fragment
 
   import Kernel, except: [node: 1]
 
-  alias Macaw.Layers.{Color, Document, Fault, Form, Fragment, Theme, Var, Version}
+  alias Macaw.Base.{Fault, Version}
+  alias Macaw.Layers.{Color, Document, Form, Fragment, Theme, Var}
   alias Macaw.Layers.Color.Form, as: ColorForm
   alias Macaw.Layers.Theme.{Extension, Fields, Words}
 

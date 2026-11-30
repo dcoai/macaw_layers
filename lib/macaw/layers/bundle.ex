@@ -15,17 +15,18 @@ defmodule Macaw.Layers.Bundle do
   entry's kind against the store's types. Its map and JSON forms are made at the edge:
   `to_map/2` and `to_json/2` write them, and `from_map/3` and `from_json/3` read one
   through the JSON adapter's gates (`Macaw.Layers.Form.gates/3`, spec/01 §5) with the
-  bundle's own version line (this module is a `Macaw.Layers.Version`), decode the envelope,
+  bundle's own version line (this module is a `Macaw.Base.Version`), decode the envelope,
   read each entry's fragment by its own type, at the type's own version where the type has
   a line, and then check the term.
 
   Ported from visualize's `Visualize.Chart.Builder.Bundle` and its codec, without boards.
   """
 
-  @behaviour Macaw.Layers.Version
+  @behaviour Macaw.Base.Version
   @behaviour Macaw.Layers.Document
 
-  alias Macaw.Layers.{Callback, Document, Fault, Form, Fragment, Store, Version}
+  alias Macaw.Base.{Callback, Fault, Version}
+  alias Macaw.Layers.{Document, Form, Fragment, Store}
 
   defstruct provenance: nil, entries: [], snapshot: nil
 

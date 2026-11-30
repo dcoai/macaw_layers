@@ -15,7 +15,7 @@ Every configurable thing in Macaw is a document of the **fragment shape** (macaw
 
 ## 1. Fragment types {#fragments-types}
 
-A **fragment** is a document of a type, or any part of one: a map with the type's keys, not necessarily all of them and not validated. A **document type** that stacks implements `@behaviour Macaw.Layers.Fragment` beside `Macaw.Layers.Document` and `Macaw.Layers.Version` (spec/01 §4, §5):
+A **fragment** is a document of a type, or any part of one: a map with the type's keys, not necessarily all of them and not validated. A **document type** that stacks implements `@behaviour Macaw.Layers.Fragment` beside `Macaw.Layers.Document` and macaw_base's `Macaw.Base.Version` (spec/01 §4, §5):
 
 | Callback | Contract |
 |---|---|

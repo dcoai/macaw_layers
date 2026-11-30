@@ -28,7 +28,7 @@ defmodule Macaw.Layers.Tags do
   each type.
   """
 
-  alias Macaw.Layers.Fault
+  alias Macaw.Base.Fault
 
   @kernel ~w($atom $time $url $version)
 
@@ -101,7 +101,7 @@ defmodule Macaw.Layers.Tags do
       {:error, [{[], {:unknown_tag, "$nope"}}]}
   """
   @spec tag(module(), String.t(), term()) ::
-          {:ok, map()} | {:error, [Macaw.Layers.Fault.t(), ...]}
+          {:ok, map()} | {:error, [Macaw.Base.Fault.t(), ...]}
   def tag(table, name, payload) do
     if name in table.live(),
       do: {:ok, %{name => payload}},

@@ -6,7 +6,8 @@ defmodule Macaw.Layers.ColorTermsTest do
 
   import Macaw.Layers.Color, only: [sigil_RGB: 2]
 
-  alias Macaw.Layers.{Color, Document, Form}
+  alias Macaw.Base.Encoding
+  alias Macaw.Layers.{Color, Form}
   alias Macaw.Layers.Color.Form, as: ColorForm
   alias Macaw.Layers.Theme.Document, as: ThemeDocument
 
@@ -147,8 +148,8 @@ defmodule Macaw.Layers.ColorTermsTest do
     @tag verifies: "color-literal-canonical"
     test "white parsed and white built are one term, of one digest" do
       assert Color.parse!("white") === Color.rgb(255, 255, 255)
-      assert Document.digest(Color.parse!("white")) == Document.digest(Color.rgb(255, 255, 255))
-      assert Document.digest(~RGB"#fff") == Document.digest(Color.rgb(255.0, 255.0, 255.0, 1))
+      assert Encoding.digest(Color.parse!("white")) == Encoding.digest(Color.rgb(255, 255, 255))
+      assert Encoding.digest(~RGB"#fff") == Encoding.digest(Color.rgb(255.0, 255.0, 255.0, 1))
     end
 
     @tag verifies: "color-literal-canonical"
@@ -175,12 +176,12 @@ defmodule Macaw.Layers.ColorTermsTest do
 
         for other <- [by_floats, parsed, read] do
           assert other === by_integers
-          assert Document.digest(other) == Document.digest(by_integers)
+          assert Encoding.digest(other) == Encoding.digest(by_integers)
         end
 
         # hsl rounds its channels, so it builds the color whenever they round back to it.
         if through_hsl == by_integers,
-          do: assert(Document.digest(through_hsl) == Document.digest(by_integers))
+          do: assert(Encoding.digest(through_hsl) == Encoding.digest(by_integers))
       end
     end
 

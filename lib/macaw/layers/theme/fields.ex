@@ -7,7 +7,8 @@ defmodule Macaw.Layers.Theme.Fields do
   # contract (spec/04 §2, §5, #31, #34). A fault's path is from the fields; a document puts
   # its node's under `[:theme]`.
 
-  alias Macaw.Layers.{Color, Fault, Theme, Var}
+  alias Macaw.Base.Fault
+  alias Macaw.Layers.{Color, Theme, Var}
   alias Macaw.Layers.Theme.{Names, Words}
 
   @unions [:ramps, :colors, :styles, :defaults]
@@ -122,8 +123,9 @@ defmodule Macaw.Layers.Theme.Fields do
   defp union(key, _value), do: [{[key], {:type, :map}}]
 
   @doc false
-  # A theme's fault as a person reads it: the kernel's words, and a theme's own reasons.
-  @spec words(term()) :: String.t()
+  # A theme's own reasons' words, `nil` for any other: `Theme.format/1` gives layers' and
+  # base's after it.
+  @spec words(term()) :: String.t() | nil
   def words({:type, :color}),
     do:
       "must be a literal color, and text never is one: read it with " <>
@@ -174,5 +176,5 @@ defmodule Macaw.Layers.Theme.Fields do
   def words({:style_types, [a, b]}),
     do: "#{inspect(a)} and #{inspect(b)} both give a style type; a theme stacks with one"
 
-  def words(other), do: inspect(other)
+  def words(_other), do: nil
 end

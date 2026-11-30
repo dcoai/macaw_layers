@@ -16,7 +16,8 @@ defmodule Macaw.Layers.Scan do
   A key that appears twice in one object is counted twice, as the document holds it twice.
   """
 
-  alias Macaw.Layers.{Fault, Limits}
+  alias Macaw.Base.Fault
+  alias Macaw.Layers.Limits
 
   @doc """
   `:ok`, or the first `depth` or `items` limit the encoded document passes, at its path.
